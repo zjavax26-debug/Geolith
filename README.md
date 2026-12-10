@@ -1,3 +1,82 @@
 # Geolith
 
-Android Neo Geo AES/MVS emulator.
+Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built around the Geolith core and Lithogen converter. It is intended for personal, non-commercial use and is not being prepared for Google Play.
+
+## Targets
+
+- Android 11 / API 30 minimum.
+- ARM64 only (arm64-v8a).
+- Neo Geo AES/MVS only.
+- Keep the APK small and avoid bundling unrelated runtimes.
+- Preserve imported game and BIOS ZIP files.
+- Retain the portable combo library for future frame-synchronous recording and playback.
+
+## Components
+
+| Component | Responsibility |
+|---|---|
+| Geolith core | Neo Geo AES/MVS emulation, cartridge boards, video, audio and runtime protection |
+| Lithogen | Builds supported Neo Geo ZIP sets into .NEO cartridge images |
+| Android app | ROM/BIOS library, conversion, MVS/AES selection, BIOS inspection, touch controls and combo library |
+| JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
+| Combo layer | Stores frame-indexed button snapshots in the portable combo format |
+
+Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored separately in app-private storage.
+
+## Import and play
+
+1. Import a supported game ZIP. The filename without .zip identifies the Lithogen recipe, for example mslug.zip or kof2002.zip.
+2. Import the required system BIOS archive: neogeo.zip for MVS or aes.zip for AES.
+3. Tap Convert & Play.
+4. Conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode.
+5. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
+6. Choose MVS or AES after conversion succeeds.
+
+The compatibility retry allows some legacy ROM variants to open even when their bytes differ from the reference dump. This can result in incorrect graphics or other differences; it is not a guarantee of full compatibility. Standard reference-matching sets continue to use the strict conversion path.
+
+The ZIP reader accepts a different extension only when the member basename is unique and matches a recipe name. Ambiguous names and missing required members are not guessed.
+
+There is no DAT import, ROM-set catalog or DAT asset in the app.
+
+## BIOS
+
+- MVS mode uses neogeo.zip. The Europe path requires sp-s2.sp1, 000-lo.lo, sfix.sfix and sm1.sm1.
+- AES mode uses aes.zip.
+- The BIOS inspector lists archive members and checks required MVS filenames.
+- A small set of alternate BIOS names is accepted only when an explicit CRC32 fingerprint matches. Original ZIP contents are never changed.
+
+## Device verification
+
+Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The new Geolith namespace and silent CRC fallback still require a fresh APK build and regression test.
+
+## Build
+
+Clone the repository with its pinned source submodules:
+
+    git clone --recurse-submodules https://github.com/zjavax26-debug/Geolith.git
+    cd Geolith
+    gradle assembleDebug
+
+The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only.
+
+GitHub Actions runs native checks, Android unit tests and a debug APK build. The manual signed-release workflow requires these repository secrets:
+
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_KEYSTORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
+
+The Android application ID remains com.neoragex.app solely to allow a correctly signed Geolith APK to update the existing installation. The displayed app name, Gradle namespace and Java package are Geolith. The existing release keystore must be copied to the new repository's Actions secrets before signed release builds can run.
+
+## Native sources and licenses
+
+| Component | Pinned revision | License |
+|---|---|---|
+| Geolith | b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43 | BSD-3-Clause |
+| Lithogen | ef0f9bd94e31689def44b49e0f8351e0206b622d | BSD-3-Clause |
+
+Additional notices for Musashi, Jolly Good Z80, miniz, Speex, Zstd, libchdr and libretro are retained under third_party/licenses. Lithogen attributes relevant ROM layout data and decryption algorithms to MAME contributors under BSD-3-Clause; the MAME emulator/runtime itself is not included.
+
+## Preservation
+
+Geolith does not include ROMs, BIOS files, proprietary executables or game assets. Import only files you are legally entitled to use. The app keeps imported ZIPs local and writes converted images separately.
