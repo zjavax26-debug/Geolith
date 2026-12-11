@@ -1,0 +1,65 @@
+name: Geolith app and ROM metadata tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "patches/lithogen/**"
+      - "patches/geolith/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/geolith-compat-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "patches/lithogen/**"
+      - "patches/geolith/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android compile SDK and NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
+      - name: Apply generic ROM extension matcher to Lithogen
+        run: |
+          git -C third_party/lithogen apply --check "$GITHUB_WORKSPACE/patches/lithogen/0001-match-unique-rom-extension-stems.patch"
+          git -C third_party/lithogen apply "$GITHUB_WORKSPACE/patches/lithogen/0001-match-unique-rom-extension-stems.patch"
+          grep -q "name_stem_eq" third_party/lithogen/src/zipio.c
+
+      - name: Apply CRC-verified BIOS member aliases
+        run: python3 patches/geolith/apply-crc-verified-bios-aliases.py
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Verify Geolith JNI exports use the current application package
+        run: |
+          if grep -R -n "Java_com_neoragex_app_emu_GeolithNative_" app/src/main/cpp; then
+            echo "Legacy JNI exports found."
+            exit 1
+          fi
+          grep -q "Java_com_geolith_app_emu_GeolithNative_nativeStartGame" app/src/main/cpp/geolith_runtime.c
+          grep -q "Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo" app/src/main/cpp/geolith_jni.c
+      - name: Run JVM unit tests without packaging a Debug APK
+        run: gradle --no-daemon testDebugUnitTest
