@@ -49,11 +49,18 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 
 - Press **REC** during gameplay to capture a core save-state checkpoint, then record P1/P2 logical button snapshots for each emulated frame.
 - Press **STOP** to write a compact `.ngreplay` file to the local Replay Library.
-- The Replay Library supports import, export, delete and playback. Playback requires the exact same `.NEO` image, Geolith core version, BIOS system and region.
+- The Replay Library supports import, export, delete and playback. Playback requires the exact same `.NEO` image, Geolith core version, BIOS contents, system and region.
 - The file stores input changes rather than audio/video. Playback regenerates audiovisual output by running the emulation core.
 - The initial serialized state is compressed and included so a replay can begin from the precise point where recording started.
 
-The current implementation supports full-length linear Replay and five independent save-state slots. Seeking, pause/step controls, player takeover and TAS branching remain future work.
+The current implementation supports full-length linear Replay, five independent save-state slots, pause/resume and exact one-frame advance. Seeking, player takeover and TAS branching remain future work.
+
+## Pause and Frame Advance
+
+- **PAUSE** stops the emulation loop at a native frame boundary; video remains on the last completed image and Android audio playback pauses.
+- **RESUME** continues normal-speed emulation.
+- **STEP 1F** is enabled only while paused and grants exactly one native `retro_run()` call per press. Multiple requests can queue up to a bounded limit, and the game remains paused afterwards.
+- Frame Advance works during live gameplay and Replay recording/playback. Save-state and Replay control requests can be serviced while paused without accidentally advancing the game.
 
 ## Device verification
 

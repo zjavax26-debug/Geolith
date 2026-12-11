@@ -39,7 +39,10 @@ The format stores no video or audio. Playback applies each event before the matc
 - The initial state is captured before the first recorded retro_run(), and frame zero is the first input snapshot applied after that state.
 - Input is recorded once for every native emulation call, even when the renderer skips drawing a frame.
 - Playback restores the exact initial state and applies the same logical input masks in order. P1/P2 touch controls are ignored during linear playback so they cannot contaminate the recorded stream.
-- The current UI supports linear playback from the start. It does not yet support seeking, pause/resume within a replay, or live takeover.
+- The current UI supports linear playback from the start, plus pause/resume and exact one-frame advance. The frame gate grants one native `retro_run()` call for each step request and leaves the session paused afterwards. It also supports servicing state-slot and Replay control operations while paused without consuming a game frame.
+- AudioTrack is paused alongside emulation; it does not keep draining the native audio queue while the game is paused. Loading a state still flushes stale queued audio.
+- The playback cursor is marked complete immediately after its final recorded frame, so no unrecorded neutral frame is injected after the Replay.
+- Seeking and live takeover are not yet implemented.
 
 ## BIOS behavior
 
@@ -57,8 +60,8 @@ The serialized core API is available and five standalone user-facing save-state 
 The application loads and saves states only at controlled emulation-thread boundaries. Each state is compressed and integrity-checked, and binds to the exact .NEO image, normalized BIOS archive contents, Geolith core version, AES/MVS mode and BIOS region. After a successful state load, native audio buffers and Android AudioTrack's queued samples are flushed to avoid stale audio from the previous timeline. State slots are deliberately disabled during Replay recording or playback so they cannot silently alter an input timeline.
 
 TAS should follow successful deterministic Replay tests:
-1. pause/resume without changing the emulated frame counter;
-2. advance exactly one emulated frame while paused;
+1. [x] pause/resume at native frame boundaries without advancing the game while paused;
+2. [x] advance exactly one native emulation frame per STEP 1F request while paused;
 3. add named state bookmarks on top of the five persistent state slots;
 4. edit or replace P1/P2 input at an exact frame and re-record from that point;
 5. play a Replay to frame N, pause, and let the user take control of P1 or P2;
@@ -78,4 +81,5 @@ The GGPO+ .gg file was shared only to demonstrate the desired small size. No com
 3. [x] Add the versioned .ngreplay codec and Replay Library SAF import/export.
 4. [x] Expose native state serialization through JNI for Replay checkpoints.
 5. [ ] Verify deterministic round trips and long replays on-device.
-6. [ ] Add standalone state slots, exact frame advance and TAS takeover/branching.
+6. [x] Add five standalone state slots and pause/exact frame advance.
+7. [ ] Add TAS takeover, frame-level input editing and branch Replays.
