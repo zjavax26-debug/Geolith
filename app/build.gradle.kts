@@ -44,7 +44,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.neoragex.app"
+        applicationId = "com.geolith.app"
         minSdk = 30
         targetSdk = 36
         // Keep the installable app ARM64-only to avoid shipping unused ABIs.
