@@ -47,19 +47,19 @@ The Geolith libretro frontend opens an archive named aes.zip for AES mode and ne
 
 ## Standalone save states and TAS
 
-The serialized core API is available, but a separate user-facing state-file library remains a future stage. A standalone state container should wrap the core payload with:
+The serialized core API is available and five standalone user-facing save-state slots are implemented. A standalone state container wraps the core payload with:
 - magic and schema version;
 - exact .NEO SHA-256;
 - core version/build;
 - BIOS system and region;
 - serialized payload length and checksum.
 
-The application must load and save states only at controlled emulation-thread boundaries. After a successful state load, native audio buffers and Android AudioTrack's queued samples should be flushed to avoid stale audio from the previous timeline.
+The application loads and saves states only at controlled emulation-thread boundaries. Each state is compressed and integrity-checked, and binds to the exact .NEO image, normalized BIOS archive contents, Geolith core version, AES/MVS mode and BIOS region. After a successful state load, native audio buffers and Android AudioTrack's queued samples are flushed to avoid stale audio from the previous timeline. State slots are deliberately disabled during Replay recording or playback so they cannot silently alter an input timeline.
 
 TAS should follow successful deterministic Replay tests:
 1. pause/resume without changing the emulated frame counter;
 2. advance exactly one emulated frame while paused;
-3. create named state bookmarks;
+3. add named state bookmarks on top of the five persistent state slots;
 4. edit or replace P1/P2 input at an exact frame and re-record from that point;
 5. play a Replay to frame N, pause, and let the user take control of P1 or P2;
 6. optionally keep the other player's recorded input active;

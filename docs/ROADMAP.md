@@ -31,8 +31,8 @@ The current priority is to consolidate the new Geolith repository and preserve t
 
 ## Phase 4 — Save states and TAS
 - [x] Expose retro_serialize_size(), retro_serialize() and retro_unserialize() through JNI for Replay checkpoints.
-- [ ] Add standalone state-slot files with ROM/core/BIOS identity and checksums (Replay currently embeds a compressed initial state in its own verified container).
-- [ ] Add pause and exact single-frame advance, plus state slots/bookmarks.
+- [x] Add five standalone save-state slots with compressed payloads, ROM/BIOS/core identity, timestamps and SHA-256 integrity checks.
+- [ ] Add pause/resume and exact single-frame advance; expand to named bookmarks after the first frame-step tests.
 - [ ] Add replay takeover: hand control to P1 or P2 at a chosen frame while preserving the other player's recorded input.
 - [ ] Save a takeover as a separate branch replay with a self-contained starting state; never overwrite the source replay.
 - [ ] Add frame-level input editing and deterministic re-recording tools for TAS.

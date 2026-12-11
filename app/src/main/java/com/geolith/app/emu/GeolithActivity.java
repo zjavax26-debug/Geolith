@@ -26,6 +26,8 @@ import com.geolith.app.replay.ReplayPlaybackCursor;
 import com.geolith.app.replay.ReplayRecording;
 import com.geolith.app.replay.ReplayRecorder;
 import com.geolith.app.replay.ReplayStore;
+import com.geolith.app.state.SaveStateFile;
+import com.geolith.app.state.SaveStateStore;
 
 import java.io.File;
 import java.io.IOException;
@@ -74,7 +76,13 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Button replayRecordButton;
     private Button replayStopButton;
     private Button replayPlayButton;
+    private Button saveStateButton;
+    private Button loadStateButton;
     private final ReplayRecorder replayRecorder = new ReplayRecorder();
+    private volatile boolean stateOperationPending;
+    private volatile boolean stateSaveRequested;
+    private volatile int stateSaveSlot;
+    private volatile SaveStateFile pendingStateLoad;
     private volatile boolean recordStartRequested;
     private volatile boolean recordStopRequested;
     private volatile boolean playLastRequested;
@@ -230,33 +238,231 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private LinearLayout buildReplayControls() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
-        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
-        bar.setBackgroundColor(0xcc171b22);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(dp(4), dp(3), dp(4), dp(3));
+        panel.setBackgroundColor(0xcc171b22);
 
+        LinearLayout replayRow = new LinearLayout(this);
+        replayRow.setOrientation(LinearLayout.HORIZONTAL);
+        replayRow.setGravity(Gravity.CENTER);
         replayRecordButton = makeButton("REC");
         replayStopButton = makeButton("STOP");
         replayPlayButton = makeButton("PLAY LAST");
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                dp(78), dp(40));
-        params.setMargins(dp(2), 0, dp(2), 0);
-        bar.addView(replayRecordButton, new LinearLayout.LayoutParams(
-                params.width, params.height));
-        bar.addView(replayStopButton, new LinearLayout.LayoutParams(
-                params.width, params.height));
-        bar.addView(replayPlayButton, new LinearLayout.LayoutParams(
-                dp(94), params.height));
+        LinearLayout.LayoutParams replayParams = new LinearLayout.LayoutParams(
+                dp(78), dp(38));
+        replayParams.setMargins(dp(2), 0, dp(2), dp(3));
+        replayRow.addView(replayRecordButton, new LinearLayout.LayoutParams(
+                replayParams.width, replayParams.height));
+        replayRow.addView(replayStopButton, new LinearLayout.LayoutParams(
+                replayParams.width, replayParams.height));
+        replayRow.addView(replayPlayButton, new LinearLayout.LayoutParams(
+                dp(94), replayParams.height));
+        panel.addView(replayRow);
+
+        LinearLayout stateRow = new LinearLayout(this);
+        stateRow.setOrientation(LinearLayout.HORIZONTAL);
+        stateRow.setGravity(Gravity.CENTER);
+        saveStateButton = makeButton("SAVE STATE");
+        loadStateButton = makeButton("LOAD STATE");
+        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(
+                dp(126), dp(36));
+        stateParams.setMargins(dp(2), 0, dp(2), 0);
+        stateRow.addView(saveStateButton, new LinearLayout.LayoutParams(
+                stateParams.width, stateParams.height));
+        stateRow.addView(loadStateButton, new LinearLayout.LayoutParams(
+                stateParams.width, stateParams.height));
+        panel.addView(stateRow);
 
         replayRecordButton.setOnClickListener(view -> requestRecordStart());
         replayStopButton.setOnClickListener(view -> requestRecordStop());
         replayPlayButton.setOnClickListener(view -> requestPlayLast());
+        saveStateButton.setOnClickListener(view -> showSaveStateSlotPicker(true));
+        loadStateButton.setOnClickListener(view -> showSaveStateSlotPicker(false));
 
         replayStopButton.setEnabled(false);
         replayPlayButton.setEnabled(false);
-        return bar;
+        return panel;
+    }
+
+    private void showSaveStateSlotPicker(boolean save) {
+        final String[] labels = new String[SaveStateStore.SLOT_COUNT];
+        boolean[] available = new boolean[SaveStateStore.SLOT_COUNT];
+        try {
+            SaveStateStore store = new SaveStateStore(getApplicationContext());
+            for (int i = 0; i < labels.length; i++) {
+                int slot = i + 1;
+                available[i] = store.exists(slot);
+                labels[i] = "Slot " + slot + (available[i] ? " • Saved" : " • Empty");
+            }
+        } catch (Exception exception) {
+            showStatus("Save-state library unavailable: " + exception.getMessage());
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(save ? "Save State" : "Load State")
+                .setItems(labels, (dialog, which) -> {
+                    int slot = which + 1;
+                    if (save) {
+                        if (available[which]) {
+                            new AlertDialog.Builder(this)
+                                    .setTitle("Overwrite Slot " + slot + "?")
+                                    .setMessage("The existing save state in this slot will be replaced.")
+                                    .setPositiveButton("Overwrite", (confirm, choice) ->
+                                            requestSaveState(slot))
+                                    .setNegativeButton("Cancel", null)
+                                    .show();
+                        } else {
+                            requestSaveState(slot);
+                        }
+                    } else if (available[which]) {
+                        requestLoadState(slot);
+                    } else {
+                        android.widget.Toast.makeText(this, "Slot " + slot + " is empty.",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void requestSaveState(int slot) {
+        if (!coreStarted || !running || replayMetadata == null) {
+            showStatus("Wait until the game is running before saving a state.");
+            return;
+        }
+        if (stateOperationPending || playbackCursor != null || replayRecorder.isRecording()
+                || recordStartRequested || playLastRequested) {
+            showStatus("Save states are unavailable during Replay recording or playback.");
+            return;
+        }
+        stateOperationPending = true;
+        stateSaveSlot = slot;
+        stateSaveRequested = true;
+        showStatus("Capturing save state for Slot " + slot + "…");
+    }
+
+    private void requestLoadState(int slot) {
+        if (!coreStarted || !running || replayMetadata == null) {
+            showStatus("Wait until the game is running before loading a state.");
+            return;
+        }
+        if (stateOperationPending || playbackCursor != null || replayRecorder.isRecording()
+                || recordStartRequested || playLastRequested) {
+            showStatus("Save states are unavailable during Replay recording or playback.");
+            return;
+        }
+
+        stateOperationPending = true;
+        showStatus("Checking save state in Slot " + slot + "…");
+        Thread worker = new Thread(() -> {
+            SaveStateFile state = null;
+            String error = null;
+            try {
+                state = new SaveStateStore(getApplicationContext()).load(slot);
+                if (!state.matches(replayMetadata)) {
+                    throw new IOException("Slot " + slot
+                            + " belongs to a different ROM, BIOS, region or Geolith core version.");
+                }
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+
+            final SaveStateFile loadedState = state;
+            final String loadError = error;
+            runOnUiThread(() -> {
+                if (!running || isFinishing() || isDestroyed()) {
+                    stateOperationPending = false;
+                    return;
+                }
+                if (loadError != null) {
+                    stateOperationPending = false;
+                    showStatus("Could not load Slot " + slot + ": " + loadError);
+                    return;
+                }
+                pendingStateLoad = loadedState;
+                showStatus("Restoring Slot " + slot + " at the next frame boundary…");
+            });
+        }, "Geolith-state-load");
+        worker.start();
+    }
+
+    private void saveStateAsync(int slot, SaveStateFile state) {
+        showStatus("Writing Slot " + slot + "…");
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try {
+                new SaveStateStore(getApplicationContext()).save(slot, state);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final String saveError = error;
+            runOnUiThread(() -> {
+                stateOperationPending = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (saveError == null) {
+                    showStatus("Saved state • Slot " + slot);
+                    android.widget.Toast.makeText(this, "Saved state to Slot " + slot + ".",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                } else {
+                    showStatus("Could not save Slot " + slot + ": " + saveError);
+                }
+            });
+        }, "Geolith-state-save");
+        worker.start();
+    }
+
+    private void processStateRequests() {
+        if (stateSaveRequested) {
+            stateSaveRequested = false;
+            int slot = stateSaveSlot;
+            try {
+                byte[] payload = GeolithNative.serializeState();
+                if (payload == null || payload.length == 0) {
+                    throw new IOException("Geolith could not capture the current machine state.");
+                }
+                SaveStateFile state = new SaveStateFile(
+                        replayMetadata, System.currentTimeMillis(), payload);
+                java.util.Arrays.fill(payload, (byte) 0);
+                saveStateAsync(slot, state);
+            } catch (Exception exception) {
+                stateOperationPending = false;
+                showStatus("Could not capture Slot " + slot + ": " + exception.getMessage());
+            }
+        }
+
+        SaveStateFile state = pendingStateLoad;
+        if (state != null) {
+            pendingStateLoad = null;
+            try {
+                byte[] payload = state.getPayload();
+                boolean loaded = GeolithNative.unserializeState(payload);
+                java.util.Arrays.fill(payload, (byte) 0);
+                if (!loaded) {
+                    String reason = GeolithNative.getLastError();
+                    throw new IOException(reason == null || reason.isEmpty()
+                            ? "Geolith rejected the save state." : reason);
+                }
+                inputState.releaseAll();
+                touchMasks[0] = 0;
+                touchMasks[1] = 0;
+                audioFlushRequested = true;
+                stateOperationPending = false;
+                showStatus("Save state restored • " + state.getMetadata().getGameId().toUpperCase(Locale.ROOT));
+            } catch (Exception exception) {
+                stateOperationPending = false;
+                showStatus("Could not restore save state: " + exception.getMessage());
+            }
+        }
     }
 
     private void requestRecordStart() {
@@ -264,8 +470,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Wait until the game is ready before recording.");
             return;
         }
-        if (playbackCursor != null || replayRecorder.isRecording() || recordStartRequested) {
-            showStatus("Stop the current Replay before starting another recording.");
+        if (stateOperationPending || playbackCursor != null
+                || replayRecorder.isRecording() || recordStartRequested) {
+            showStatus("Finish the current state operation or Replay before recording.");
             return;
         }
         recordStartRequested = true;
@@ -560,6 +767,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         boolean renderEveryOtherFrame = false;
 
         while (running) {
+            processStateRequests();
+
             if (recordStartRequested) {
                 recordStartRequested = false;
                 try {
@@ -816,6 +1025,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         recordStartRequested = false;
         recordStopRequested = false;
         playLastRequested = false;
+        stateSaveRequested = false;
+        pendingStateLoad = null;
+        stateOperationPending = false;
         playbackCursor = null;
         if (coreStarted) {
             GeolithNative.stopGame();

@@ -53,7 +53,7 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 - The file stores input changes rather than audio/video. Playback regenerates audiovisual output by running the emulation core.
 - The initial serialized state is compressed and included so a replay can begin from the precise point where recording started.
 
-The first implementation supports full-length linear Replay. Seeking, pause/step controls, standalone state slots, player takeover and TAS branching remain future work.
+The current implementation supports full-length linear Replay and five independent save-state slots. Seeking, pause/step controls, player takeover and TAS branching remain future work.
 
 ## Device verification
 
