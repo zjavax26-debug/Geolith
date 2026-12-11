@@ -1033,10 +1033,10 @@ public final class MainActivity extends Activity {
         return directory;
     }
 
-    private File getConvertedDirectory() throws IOException {
+    private File getConvertedDirectory() {
         File directory = new File(getFilesDir(), "converted-neo");
         if (!directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("Could not create the converted ROM directory.");
+            throw new IllegalStateException("Could not create the converted ROM directory.");
         }
         return directory;
     }
