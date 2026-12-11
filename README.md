@@ -47,7 +47,7 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 
 ## Device verification
 
-Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The new Geolith namespace and silent CRC fallback still require a fresh APK build and regression test.
+Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The new Geolith application identity and silent CRC fallback still require a fresh APK build and regression test.
 
 ## Build
 
@@ -59,14 +59,16 @@ Clone the repository with its pinned source submodules:
 
 The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only.
 
-GitHub Actions runs native checks, Android unit tests and a debug APK build. The manual signed-release workflow requires these repository secrets:
+GitHub Actions runs native checks, Android unit tests and a debug APK build. The manual signed-release workflow requires these repository Actions secrets:
 
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_KEYSTORE_PASSWORD
 - ANDROID_KEY_ALIAS
 - ANDROID_KEY_PASSWORD
 
-The Android application ID remains com.neoragex.app solely to allow a correctly signed Geolith APK to update the existing installation. The displayed app name, Gradle namespace and Java package are Geolith. The existing release keystore must be copied to the new repository's Actions secrets before signed release builds can run.
+The Android application ID, Gradle namespace and Java package are now all `com.geolith.app`. Geolith therefore installs separately from earlier NeoRAGEx packages and does not update an existing `com.neoragex.app` installation.
+
+Use a dedicated Geolith release keystore for signed builds. Keep the keystore and its passwords outside the repository, back them up securely, and add the four values above under **Settings → Secrets and variables → Actions** in this repository. Never commit the keystore or signing passwords.
 
 ## Native sources and licenses
 
