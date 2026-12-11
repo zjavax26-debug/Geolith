@@ -19,6 +19,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -169,14 +170,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         closeParams.setMargins(dp(8), dp(8), dp(8), 0);
         root.addView(closeButton, closeParams);
 
-        LinearLayout replayBar = buildReplayControls();
-        FrameLayout.LayoutParams replayParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        replayParams.setMargins(dp(4), dp(50), dp(4), 0);
-        root.addView(replayBar, replayParams);
-
+        // Keep the player touch controls anchored to the bottom. The Replay/TAS
+        // panel gets its own bounded scroll viewport above them, so its lower
+        // rows can never be drawn underneath P1/P2 or the arcade buttons.
         LinearLayout controls = buildControls();
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -184,6 +180,41 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 Gravity.BOTTOM);
         controlsParams.setMargins(dp(8), 0, dp(8), dp(8));
         root.addView(controls, controlsParams);
+
+        LinearLayout replayBar = buildReplayControls();
+        ScrollView replayScroll = new ScrollView(this);
+        replayScroll.setFillViewport(false);
+        replayScroll.setVerticalScrollBarEnabled(true);
+        replayScroll.setScrollbarFadingEnabled(false);
+        replayScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        replayScroll.setClipToPadding(false);
+        replayScroll.setPadding(0, 0, 0, dp(3));
+        replayScroll.addView(replayBar, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.WRAP_CONTENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams replayParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(96),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        replayParams.setMargins(dp(4), dp(50), dp(4), 0);
+        root.addView(replayScroll, replayParams);
+
+        // Measure the actual bottom control panel after layout, then use only
+        // the free vertical space above it for Replay/TAS. This adapts to
+        // landscape phones, tablets, density and different screen dimensions.
+        root.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                       oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (controls.getHeight() <= 0 || replayScroll.getTop() <= 0) return;
+            int available = controls.getTop() - replayScroll.getTop() - dp(8);
+            int viewportHeight = Math.max(dp(72), Math.min(dp(220), available));
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) replayScroll.getLayoutParams();
+            if (params.height != viewportHeight) {
+                params.height = viewportHeight;
+                replayScroll.setLayoutParams(params);
+            }
+        });
 
         setContentView(root);
 
