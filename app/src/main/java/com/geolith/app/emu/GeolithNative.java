@@ -79,8 +79,14 @@ public final class GeolithNative {
         return nativeStartGame(neoPath, systemDirectory, saveDirectory, systemType, region);
     }
 
-    public static void runFrame() {
-        nativeRunFrame();
+    /**
+     * Runs one emulated frame with immutable P1/P2 input snapshots.
+     *
+     * @return the zero-based index of the frame just executed, or -1 if no game is loaded.
+     */
+    public static long runFrame(int playerOneMask, int playerTwoMask) {
+        requireLoaded();
+        return nativeRunFrame(playerOneMask, playerTwoMask);
     }
 
     public static int readVideo(int[] pixels) {
@@ -107,10 +113,6 @@ public final class GeolithNative {
         return nativeGetFrameRate();
     }
 
-    public static void setInputMask(int mask) {
-        nativeSetInputMask(mask);
-    }
-
     public static void reset() {
         nativeReset();
     }
@@ -128,14 +130,13 @@ public final class GeolithNative {
     private static native boolean nativeStartGame(
             String neoPath, String systemDirectory, String saveDirectory,
             String systemType, String region);
-    private static native void nativeRunFrame();
+    private static native long nativeRunFrame(int playerOneMask, int playerTwoMask);
     private static native int nativeReadVideo(int[] pixels);
     private static native int nativeGetVideoWidth();
     private static native int nativeGetVideoHeight();
     private static native int nativeReadAudio(short[] samples);
     private static native int nativeGetAudioSampleRate();
     private static native float nativeGetFrameRate();
-    private static native void nativeSetInputMask(int mask);
     private static native void nativeReset();
     private static native String nativeGetLastError();
     private static native void nativeStopGame();

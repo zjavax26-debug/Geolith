@@ -20,6 +20,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.geolith.app.combo.ComboSequence;
+
 import java.io.File;
 
 /**
@@ -36,16 +38,16 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     public static final String EXTRA_SYSTEM_TYPE = "com.geolith.app.extra.SYSTEM_TYPE";
     public static final String EXTRA_REGION = "com.geolith.app.extra.REGION";
 
-    private static final int ID_A = 0;      // libretro B maps to Neo Geo A
-    private static final int ID_B = 8;      // libretro A maps to Neo Geo B
-    private static final int ID_C = 1;      // libretro Y maps to Neo Geo C
-    private static final int ID_D = 9;      // libretro X maps to Neo Geo D
-    private static final int ID_START = 3;
-    private static final int ID_SELECT = 2;
-    private static final int ID_UP = 4;
-    private static final int ID_DOWN = 5;
-    private static final int ID_LEFT = 6;
-    private static final int ID_RIGHT = 7;
+    private static final int ID_A = ComboSequence.A;
+    private static final int ID_B = ComboSequence.B;
+    private static final int ID_C = ComboSequence.C;
+    private static final int ID_D = ComboSequence.D;
+    private static final int ID_START = ComboSequence.START;
+    private static final int ID_SELECT = ComboSequence.SELECT;
+    private static final int ID_UP = ComboSequence.UP;
+    private static final int ID_DOWN = ComboSequence.DOWN;
+    private static final int ID_LEFT = ComboSequence.LEFT;
+    private static final int ID_RIGHT = ComboSequence.RIGHT;
 
     private SurfaceView surfaceView;
     private SurfaceHolder surfaceHolder;
@@ -56,7 +58,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Thread loaderThread;
     private Thread renderThread;
     private Thread audioThread;
-    private int inputMask;
+    private final NeoGeoInputState inputState = new NeoGeoInputState();
+    private final int[] touchMasks = new int[2];
+    private volatile int selectedPlayer = 1;
+    private Button playerOneButton;
+    private Button playerTwoButton;
     private Bitmap frameBitmap;
     private int[] framePixels = new int[304 * 224];
     private final Paint bitmapPaint = new Paint();
@@ -129,11 +135,29 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private LinearLayout buildControls() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(4), dp(4), dp(4), dp(4));
+        container.setBackgroundColor(0x99000000);
+
+        LinearLayout playerSelector = new LinearLayout(this);
+        playerSelector.setOrientation(LinearLayout.HORIZONTAL);
+        playerSelector.setGravity(Gravity.CENTER);
+        playerOneButton = makeButton("P1 INPUT");
+        playerTwoButton = makeButton("P2 INPUT");
+        LinearLayout.LayoutParams p1Params = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        p1Params.setMargins(dp(3), 0, dp(3), dp(4));
+        LinearLayout.LayoutParams p2Params = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        p2Params.setMargins(dp(3), 0, dp(3), dp(4));
+        playerSelector.addView(playerOneButton, p1Params);
+        playerSelector.addView(playerTwoButton, p2Params);
+        playerOneButton.setOnClickListener(view -> selectPlayer(1));
+        playerTwoButton.setOnClickListener(view -> selectPlayer(2));
+        container.addView(playerSelector);
+
         LinearLayout panel = new LinearLayout(this);
         panel.setGravity(Gravity.CENTER_VERTICAL);
         panel.setOrientation(LinearLayout.HORIZONTAL);
-        panel.setPadding(dp(8), dp(6), dp(8), dp(6));
-        panel.setBackgroundColor(0x99000000);
 
         LinearLayout directions = new LinearLayout(this);
         directions.setOrientation(LinearLayout.VERTICAL);
@@ -171,7 +195,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         actions.addView(row3);
         panel.addView(actions, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.75f));
-        return panel;
+        container.addView(panel);
+        updatePlayerSelector();
+        return container;
     }
 
     private Button inputButton(String label, int inputId, int widthDp) {
@@ -180,15 +206,20 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 dp(widthDp), dp(42));
         params.setMargins(dp(2), dp(2), dp(2), dp(2));
         button.setLayoutParams(params);
+        final int[] pressedPlayer = {0};
         button.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
-                setInput(inputId, true);
+                pressedPlayer[0] = selectedPlayer;
+                setInput(pressedPlayer[0], inputId, true);
                 return true;
             }
             if (action == MotionEvent.ACTION_UP ||
                     action == MotionEvent.ACTION_CANCEL) {
-                setInput(inputId, false);
+                if (pressedPlayer[0] != 0) {
+                    setInput(pressedPlayer[0], inputId, false);
+                    pressedPlayer[0] = 0;
+                }
                 return true;
             }
             return true;
@@ -207,11 +238,32 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         return button;
     }
 
-    private synchronized void setInput(int id, boolean down) {
-        int bit = 1 << id;
-        if (down) inputMask |= bit;
-        else inputMask &= ~bit;
-        GeolithNative.setInputMask(inputMask);
+    private synchronized void setInput(int player, int buttonMask, boolean down) {
+        if (player != 1 && player != 2) return;
+        int index = player - 1;
+        if (down) touchMasks[index] |= buttonMask;
+        else touchMasks[index] &= ~buttonMask;
+        inputState.setButtons(player, NeoGeoInputState.Source.TOUCH, touchMasks[index]);
+    }
+
+    private synchronized void selectPlayer(int player) {
+        if (player != 1 && player != 2) return;
+        if (selectedPlayer == player) return;
+        inputState.releaseSource(NeoGeoInputState.Source.TOUCH);
+        touchMasks[0] = 0;
+        touchMasks[1] = 0;
+        selectedPlayer = player;
+        updatePlayerSelector();
+    }
+
+    private void updatePlayerSelector() {
+        if (playerOneButton == null || playerTwoButton == null) return;
+        int active = 0xff286c56;
+        int inactive = 0xff30343b;
+        playerOneButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                selectedPlayer == 1 ? active : inactive));
+        playerTwoButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                selectedPlayer == 2 ? active : inactive));
     }
 
     @Override
@@ -292,7 +344,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
         while (running) {
             long frameStart = System.nanoTime();
-            GeolithNative.runFrame();
+            int playerOneMask = NeoGeoInputMapper.toLibretroMask(inputState.getButtons(1));
+            int playerTwoMask = NeoGeoInputMapper.toLibretroMask(inputState.getButtons(2));
+            GeolithNative.runFrame(playerOneMask, playerTwoMask);
             long emulationNanos = System.nanoTime() - frameStart;
             averageEmulationNanos = averageEmulationNanos == 0
                     ? emulationNanos
@@ -446,7 +500,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             coreStarted = false;
         }
         synchronized (this) {
-            inputMask = 0;
+            inputState.releaseAll();
+            touchMasks[0] = 0;
+            touchMasks[1] = 0;
         }
         if (frameBitmap != null) {
             frameBitmap.recycle();

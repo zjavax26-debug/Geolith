@@ -34,7 +34,8 @@ static size_t g_audio_write;
 static size_t g_audio_count;
 static pthread_mutex_t g_audio_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static uint16_t g_input_mask;
+static uint16_t g_input_masks[2];
+static uint64_t g_emulated_frame_count;
 
 static void core_log(enum retro_log_level level, const char *format, ...) {
     char message[512];
@@ -187,10 +188,11 @@ static void input_poll(void) {
 
 static int16_t input_state(unsigned port, unsigned device, unsigned index,
                            unsigned id) {
-    if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
-    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)g_input_mask;
+    if (port >= 2 || device != RETRO_DEVICE_JOYPAD || index != 0) return 0;
+    uint16_t mask = g_input_masks[port];
+    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)mask;
     if (id >= 16) return 0;
-    return (g_input_mask & (1u << id)) ? 1 : 0;
+    return (mask & (1u << id)) ? 1 : 0;
 }
 
 static void reset_audio_queue(void) {
@@ -266,7 +268,9 @@ Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
     }
 
     g_last_error[0] = '\0';
-    g_input_mask = 0;
+    g_input_masks[0] = 0;
+    g_input_masks[1] = 0;
+    g_emulated_frame_count = 0;
     reset_audio_queue();
     memset(g_frame, 0, sizeof(g_frame));
     g_frame_width = 304;
@@ -311,16 +315,27 @@ Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
     }
 
     retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+    retro_set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
     g_game_loaded = true;
     return JNI_TRUE;
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jlong JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeRunFrame(
-        JNIEnv *env, jclass clazz) {
+        JNIEnv *env, jclass clazz, jint player_one_mask, jint player_two_mask) {
     (void)env;
     (void)clazz;
-    if (g_game_loaded) retro_run();
+    if (!g_game_loaded) return (jlong)-1;
+
+    // Freeze complete P1/P2 input snapshots immediately before retro_run().
+    // input_state() reads these values until this frame has completed.
+    g_input_masks[0] = (uint16_t)((uint32_t)player_one_mask & 0xffffu);
+    g_input_masks[1] = (uint16_t)((uint32_t)player_two_mask & 0xffffu);
+
+    uint64_t completed_frame_index = g_emulated_frame_count;
+    retro_run();
+    ++g_emulated_frame_count;
+    return (jlong)completed_frame_index;
 }
 
 JNIEXPORT jint JNICALL
@@ -411,13 +426,7 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetFrameRate(
     return (jfloat)info.timing.fps;
 }
 
-JNIEXPORT void JNICALL
-Java_com_geolith_app_emu_GeolithNative_nativeSetInputMask(
-        JNIEnv *env, jclass clazz, jint mask) {
-    (void)env;
-    (void)clazz;
-    g_input_mask = (uint16_t)mask;
-}
+
 
 JNIEXPORT void JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeReset(
@@ -439,7 +448,9 @@ Java_com_geolith_app_emu_GeolithNative_nativeStopGame(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
-    g_input_mask = 0;
+    g_input_masks[0] = 0;
+    g_input_masks[1] = 0;
+    g_emulated_frame_count = 0;
     if (g_game_loaded) {
         retro_unload_game();
         g_game_loaded = false;

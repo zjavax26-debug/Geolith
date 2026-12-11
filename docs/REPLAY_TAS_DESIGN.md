@@ -9,8 +9,9 @@ The application must reproduce the emulated game by running Geolith again with t
 ## Current repository findings
 
 - `GeolithActivity.renderLoop()` calls `GeolithNative.runFrame()` once per emulated frame and renders the resulting frame. It may skip drawing frames under load, so recording must be attached to the native frame call, not to screen refreshes.
-- `geolith_runtime.c` currently stores one `g_input_mask`; `input_state()` rejects ports other than port 0. The live frontend therefore does not yet provide two-player native input capture.
-- `NeoGeoInputState` already models two players and separate TOUCH, PHYSICAL and MACRO input sources.
+- `geolith_runtime.c` now snapshots two joypad masks at the exact `nativeRunFrame(P1, P2)` boundary. Its input callback serves ports 0 and 1 independently, and the native frame call returns the zero-based index of the frame just executed.
+- `NeoGeoInputState` models independent P1/P2 snapshots and separate TOUCH, PHYSICAL and MACRO sources. The Android control pad switches its touch target between P1 and P2 without mixing their masks.
+- `NeoGeoInputMapper` converts logical Neo Geo buttons into the libretro bit layout expected by the pinned Geolith core.
 - `ComboSequence` and `ComboPlaybackCursor` already represent held-button snapshots at frame offsets, but the old sequence format stores one player only.
 - `ComboRecorder` and `SharedComboController` provide a frame-indexed Java scaffold, but `NeoGeoRuntimeBackend` has no live GeolithActivity adapter and the callbacks are not connected to the actual native frame loop.
 - The pinned Geolith core exports `retro_serialize_size()`, `retro_serialize()` and `retro_unserialize()`. The implementation delegates to `geo_state_size()`, `geo_state_save_raw()` and `geo_state_load_raw()`. The raw state includes the selected system and region; loading rejects a state for a different system/region.
@@ -71,16 +72,14 @@ TAS should be built only after ordinary Replay is deterministic:
 
 For a portable branch, embed the state snapshot captured at frame N so the branch does not depend on the original replay being present. Never overwrite the source replay.
 
-## GGPO+ `.gg` investigation
+## Compact replay-file target
 
-GGPO+ publicly lists support for opening `.gg` replay files (added in app version 3.0.14 on 2024-05-05), but no public file-format specification or source parser was found during this investigation. The supplied example is an opaque 49,536-byte high-entropy binary with no recognizable plain-text header or common archive signature. This is not enough to identify its encryption, compression or record structure. Do not assume it is raw video, a standard GGPO protocol dump, or compatible with `.ngreplay`.
-
-Keep a separate `GgpoPlusReplayImporter` boundary. Implement it only after a verified format description or enough controlled samples are available. Until then, native `.ngreplay` remains the supported target and the uploaded `.gg` is a reverse-engineering sample, not a supported import.
+The GGPO+ `.gg` file was uploaded only to illustrate the desired small footprint. Its size is 49,536 bytes (about 48.4 KiB); it is not a format sample, and Geolith will not reverse-engineer or import it in this phase. The native `.ngreplay` design targets similarly compact input-only storage: lossless frame-indexed changes for both players, with a small metadata header and optional state snapshots handled separately or compressed when required. This size comparison is a product target, not evidence of format compatibility.
 
 ## Implementation order
 
-1. Complete the native two-player input snapshot and emulated-frame counter.
-2. Connect recording/playback at the native frame boundary and test deterministic round trips.
+1. [x] Complete the native two-player input snapshot and emulated-frame counter at the `retro_run()` boundary.
+2. Connect persistent recording/playback at the native frame boundary and test deterministic round trips.
 3. Add the native `.ngreplay` library and SAF import/export.
 4. Expose save/load states through JNI and add versioned state files.
 5. Add exact frame advance, bookmarks and one-player takeover/branching.

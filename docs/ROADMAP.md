@@ -21,8 +21,9 @@ The current priority is to consolidate the new Geolith repository and preserve t
 
 ## Phase 3 — Replay foundation
 - [x] Retain .ngcombo.json as a legacy import format; stop treating isolated combos as the main feature.
-- [ ] Connect input capture to the exact native retro_run() frame boundary.
-- [ ] Add two-player input masks to the native runtime and frame-indexed capture/playback.
+- [x] Add independent P1/P2 joypad snapshots to the native runtime and apply them immediately before each retro_run() call.
+- [x] Return a zero-based emulated-frame index from each native frame call.
+- [ ] Connect persistent input capture/playback to the native frame boundary and verify deterministic round trips.
 - [ ] Define and implement the versioned .ngreplay format with ROM SHA-256, core version, BIOS mode/region, frame rate and two-player inputs.
 - [ ] Add Replay Library import/export, validation, seek, pause and deterministic playback.
 - [ ] Verify long replays across MVS/AES, BIOS regions and supported ROM variants.
