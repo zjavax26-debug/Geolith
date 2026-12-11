@@ -85,7 +85,7 @@ public final class GeolithNative {
      * @return the zero-based index of the frame just executed, or -1 if no game is loaded.
      */
     public static long runFrame(int playerOneMask, int playerTwoMask) {
-        requireLoaded();
+        if (!loaded) requireLoaded();
         return nativeRunFrame(playerOneMask, playerTwoMask);
     }
 
