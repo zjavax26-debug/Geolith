@@ -20,7 +20,7 @@ A Replay is not an audiovisual recording. Geolith executes the game again using 
 
 ## .ngreplay binary format
 
-Version 1 uses the eight-byte magic GEORPLY1, a format version and bounded metadata fields:
+Version 2 uses the eight-byte magic GEORPLY1, a format version and bounded metadata fields. Version 2 adds an optional branch-provenance block; the decoder continues to accept Version 1 linear Replays:
 - game/set ID and exact .NEO filename;
 - SHA-256 of the .NEO image;
 - canonical SHA-256 of the selected BIOS ZIP's normalized member names and uncompressed data;
@@ -31,7 +31,7 @@ Version 1 uses the eight-byte magic GEORPLY1, a format version and bounded metad
 
 The initial serialized core state is GZIP-compressed. BIOS identity is derived from a sorted list of normalized member names and uncompressed contents, so ZIP timestamps, entry ordering and compression level do not change the hash. The input payload stores monotonically increasing frame deltas as variable-length integers followed by 16-bit logical input snapshots for P1 and P2. Only actual input changes are stored, so neutral/held spans add no event records. A SHA-256 digest covers the complete file body and is checked before parsing. Import also applies file-size, initial-state-size, event-count and frame-count limits.
 
-The format stores no video or audio. Playback applies each event before the matching emulated frame and stops after the recorded frame count. It rejects ROM/core/BIOS mismatches instead of guessing.
+The format stores no video or audio. Playback applies each event before the matching emulated frame and stops after the recorded frame count. It rejects ROM/core/BIOS mismatches instead of guessing. When branch provenance is present, the file also stores the source Replay SHA-256 and source frame number (the number of completed source frames, i.e. the branch's next-frame boundary).
 
 ## Playback and determinism
 
@@ -42,7 +42,11 @@ The format stores no video or audio. Playback applies each event before the matc
 - The current UI supports linear playback from the start, plus pause/resume and exact one-frame advance. The frame gate grants one native `retro_run()` call for each step request and leaves the session paused afterwards. It also supports servicing state-slot and Replay control operations while paused without consuming a game frame.
 - AudioTrack is paused alongside emulation; it does not keep draining the native audio queue while the game is paused. Loading a state still flushes stale queued audio.
 - The playback cursor is marked complete immediately after its final recorded frame, so no unrecorded neutral frame is injected after the Replay.
-- Seeking and live takeover are not yet implemented.
+- Seeking and frame-level input editing are not yet implemented.
+- A TAS branch can be started only while a source Replay is paused at a frame boundary. Geolith serializes the current core state, hashes the exact source `.ngreplay` file and records the current cursor frame.
+- While the branch runs, the selected player receives live touch input and the other player's mask comes from the unconsumed source Replay frame. Each effective pair is recorded into a new Replay from branch-relative frame zero.
+- If the source Replay finishes before the branch is stopped, the branch continues as a live two-player session. STOP saves the branch independently; the source Replay is never modified.
+- Branch Replay files include the initial state at the fork point, so they can be imported and played without needing the source Replay file. The source hash/frame are provenance only.
 
 ## BIOS behavior
 
@@ -66,7 +70,7 @@ TAS should follow successful deterministic Replay tests:
 4. edit or replace P1/P2 input at an exact frame and re-record from that point;
 5. play a Replay to frame N, pause, and let the user take control of P1 or P2;
 6. optionally keep the other player's recorded input active;
-7. save the continuation as a separate branch Replay linked to the source Replay hash and frame N.
+7. [x] save the continuation as a separate branch Replay linked to the source Replay hash and frame N.
 
 For a portable branch, embed the state snapshot captured at frame N. Never overwrite the source Replay.
 
@@ -82,4 +86,5 @@ The GGPO+ .gg file was shared only to demonstrate the desired small size. No com
 4. [x] Expose native state serialization through JNI for Replay checkpoints.
 5. [ ] Verify deterministic round trips and long replays on-device.
 6. [x] Add five standalone state slots and pause/exact frame advance.
-7. [ ] Add TAS takeover, frame-level input editing and branch Replays.
+7. [x] Add P1/P2 TAS takeover and separate branch Replays with self-contained checkpoints.
+8. [ ] Add frame-level input editing, timeline seeking and deterministic re-recording tools.

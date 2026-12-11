@@ -13,9 +13,23 @@ public final class ReplayRecorder {
     private long frameCount;
     private int lastPlayerOne;
     private int lastPlayerTwo;
+    private ReplayRecording.BranchInfo branchInfo;
     private boolean recording;
 
     public synchronized void start(ReplayRecording.Metadata metadata, byte[] initialState) {
+        startInternal(metadata, initialState, null);
+    }
+
+    public synchronized void startBranch(ReplayRecording.Metadata metadata, byte[] initialState,
+                                         ReplayRecording.BranchInfo branchInfo) {
+        if (branchInfo == null) {
+            throw new IllegalArgumentException("Branch provenance is required.");
+        }
+        startInternal(metadata, initialState, branchInfo);
+    }
+
+    private void startInternal(ReplayRecording.Metadata metadata, byte[] initialState,
+                               ReplayRecording.BranchInfo branchInfo) {
         if (recording) throw new IllegalStateException("A Replay is already being recorded.");
         if (metadata == null || initialState == null || initialState.length == 0
                 || initialState.length > ReplayRecording.MAX_STATE_BYTES) {
@@ -27,6 +41,7 @@ public final class ReplayRecorder {
         this.frameCount = 0;
         this.lastPlayerOne = -1;
         this.lastPlayerTwo = -1;
+        this.branchInfo = branchInfo;
         this.recording = true;
     }
 
@@ -59,7 +74,7 @@ public final class ReplayRecorder {
         if (!recording) throw new IllegalStateException("No Replay recording is active.");
         recording = false;
         ReplayRecording result = new ReplayRecording(
-                metadata, initialState, frameCount, new ArrayList<>(events));
+                metadata, initialState, frameCount, new ArrayList<>(events), branchInfo);
         clearWorkingData();
         return result;
     }
@@ -73,6 +88,7 @@ public final class ReplayRecorder {
         if (initialState != null) java.util.Arrays.fill(initialState, (byte) 0);
         initialState = null;
         metadata = null;
+        branchInfo = null;
         events.clear();
         frameCount = 0;
         lastPlayerOne = -1;

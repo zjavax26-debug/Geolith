@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /** Immutable full-match recording of both Neo Geo players at emulated-frame boundaries. */
 public final class ReplayRecording {
-    public static final int FORMAT_VERSION = 1;
+    public static final int FORMAT_VERSION = 2;
     public static final int INPUT_MAP_VERSION = 1;
     public static final int MAX_STATE_BYTES = 16 * 1024 * 1024;
     public static final int MAX_EVENTS = 2_000_000;
@@ -19,9 +19,16 @@ public final class ReplayRecording {
     private final byte[] initialState;
     private final long frameCount;
     private final List<InputEvent> events;
+    private final BranchInfo branchInfo;
 
     public ReplayRecording(Metadata metadata, byte[] initialState,
                            long frameCount, List<InputEvent> events) {
+        this(metadata, initialState, frameCount, events, null);
+    }
+
+    public ReplayRecording(Metadata metadata, byte[] initialState,
+                           long frameCount, List<InputEvent> events,
+                           BranchInfo branchInfo) {
         if (metadata == null) throw new IllegalArgumentException("Replay metadata is required.");
         if (initialState == null || initialState.length == 0
                 || initialState.length > MAX_STATE_BYTES) {
@@ -52,13 +59,41 @@ public final class ReplayRecording {
         this.initialState = initialState.clone();
         this.frameCount = frameCount;
         this.events = Collections.unmodifiableList(copy);
+        this.branchInfo = branchInfo;
     }
 
     public Metadata getMetadata() { return metadata; }
     public byte[] getInitialState() { return initialState.clone(); }
     public long getFrameCount() { return frameCount; }
     public List<InputEvent> getEvents() { return events; }
+    public BranchInfo getBranchInfo() { return branchInfo; }
+    public boolean isBranch() { return branchInfo != null; }
     public double getDurationSeconds() { return frameCount / metadata.getFrameRateHz(); }
+
+    /** Provenance for a self-contained continuation captured from a source Replay. */
+    public static final class BranchInfo {
+        private final String sourceReplaySha256;
+        private final long sourceFrame;
+
+        public BranchInfo(String sourceReplaySha256, long sourceFrame) {
+            if (sourceReplaySha256 == null) {
+                throw new IllegalArgumentException("Source Replay SHA-256 is required.");
+            }
+            String normalized = sourceReplaySha256.trim().toLowerCase(Locale.ROOT);
+            if (!normalized.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("Source Replay SHA-256 is invalid.");
+            }
+            if (sourceFrame < 0 || sourceFrame >= MAX_FRAMES) {
+                throw new IllegalArgumentException("Source Replay frame is invalid.");
+            }
+            this.sourceReplaySha256 = normalized;
+            this.sourceFrame = sourceFrame;
+        }
+
+        public String getSourceReplaySha256() { return sourceReplaySha256; }
+        /** Number of source frames completed; the branch begins at this next-frame boundary. */
+        public long getSourceFrame() { return sourceFrame; }
+    }
 
     public static final class Metadata {
         private final String gameId;

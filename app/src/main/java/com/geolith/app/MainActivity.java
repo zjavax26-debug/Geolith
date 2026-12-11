@@ -306,8 +306,25 @@ public final class MainActivity extends Activity {
 
     private void showReplayDetails(File file, ReplayRecording replay) {
         String[] actions = {"Play Replay", "Export .ngreplay", "Delete"};
+        ReplayRecording.Metadata metadata = replay.getMetadata();
+        StringBuilder details = new StringBuilder();
+        details.append(metadata.getSystemType().toUpperCase(Locale.ROOT))
+                .append(" / ").append(metadata.getRegion().toUpperCase(Locale.ROOT))
+                .append("\n").append(replay.getFrameCount()).append(" frames • ")
+                .append(String.format(Locale.US, "%.1f seconds", replay.getDurationSeconds()))
+                .append("\n").append(replay.getEvents().size()).append(" input changes");
+        if (replay.isBranch()) {
+            ReplayRecording.BranchInfo branch = replay.getBranchInfo();
+            details.append("\n\nTAS branch")
+                    .append("\nSource frame: ").append(branch.getSourceFrame())
+                    .append("\nSource Replay SHA-256: ")
+                    .append(branch.getSourceReplaySha256());
+        }
+
         new AlertDialog.Builder(this)
-                .setTitle(replay.getMetadata().getGameId().toUpperCase(Locale.ROOT))
+                .setTitle(metadata.getGameId().toUpperCase(Locale.ROOT)
+                        + (replay.isBranch() ? " • TAS BRANCH" : ""))
+                .setMessage(details.toString())
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) launchReplay(file, replay);
                     else if (which == 1) beginReplayExport(file);

@@ -13,20 +13,37 @@ public final class ReplayPlaybackCursor {
         this.recording = recording;
     }
 
-    /** Returns null after the exact recorded frame count has been reached. */
-    public synchronized FrameInput nextFrame() {
+    /** Returns the next input snapshot without consuming a source frame. */
+    public synchronized FrameInput peekNextFrame() {
         if (frame >= recording.getFrameCount()) return null;
+        int nextPlayerOne = playerOne;
+        int nextPlayerTwo = playerTwo;
         if (eventIndex < recording.getEvents().size()) {
             ReplayRecording.InputEvent event = recording.getEvents().get(eventIndex);
             if (event.getFrame() == frame) {
-                playerOne = event.getPlayerOne();
-                playerTwo = event.getPlayerTwo();
-                eventIndex++;
+                nextPlayerOne = event.getPlayerOne();
+                nextPlayerTwo = event.getPlayerTwo();
             }
         }
-        return new FrameInput(frame++, playerOne, playerTwo);
+        return new FrameInput(frame, nextPlayerOne, nextPlayerTwo);
     }
 
+    /** Returns null after the exact recorded frame count has been reached. */
+    public synchronized FrameInput nextFrame() {
+        FrameInput next = peekNextFrame();
+        if (next == null) return null;
+        if (eventIndex < recording.getEvents().size()
+                && recording.getEvents().get(eventIndex).getFrame() == frame) {
+            playerOne = next.getPlayerOne();
+            playerTwo = next.getPlayerTwo();
+            eventIndex++;
+        }
+        frame++;
+        return next;
+    }
+
+    public synchronized int getCurrentPlayerOne() { return playerOne; }
+    public synchronized int getCurrentPlayerTwo() { return playerTwo; }
     public synchronized long getCurrentFrame() { return frame; }
     public long getTotalFrames() { return recording.getFrameCount(); }
 

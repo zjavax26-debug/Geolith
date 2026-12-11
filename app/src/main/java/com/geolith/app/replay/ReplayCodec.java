@@ -47,6 +47,12 @@ public final class ReplayCodec {
             out.writeUTF(meta.getRegion());
             out.writeDouble(meta.getFrameRateHz());
             out.writeInt(ReplayRecording.INPUT_MAP_VERSION);
+            ReplayRecording.BranchInfo branch = recording.getBranchInfo();
+            out.writeBoolean(branch != null);
+            if (branch != null) {
+                out.writeUTF(branch.getSourceReplaySha256());
+                out.writeLong(branch.getSourceFrame());
+            }
             out.writeLong(recording.getFrameCount());
 
             byte[] compressedState = compress(recording.getInitialState());
@@ -152,7 +158,7 @@ public final class ReplayCodec {
             if (!Arrays.equals(MAGIC, magic)) throw new IOException("This is not a Geolith Replay file.");
 
             int version = in.readInt();
-            if (version != ReplayRecording.FORMAT_VERSION) {
+            if (version < 1 || version > ReplayRecording.FORMAT_VERSION) {
                 throw new IOException("Unsupported Replay format version: " + version);
             }
 
@@ -167,6 +173,17 @@ public final class ReplayCodec {
             int inputMapVersion = in.readInt();
             if (inputMapVersion != ReplayRecording.INPUT_MAP_VERSION) {
                 throw new IOException("Replay uses an unsupported input mapping version.");
+            }
+
+            ReplayRecording.BranchInfo branchInfo = null;
+            if (version >= 2 && in.readBoolean()) {
+                String sourceHash = readString(in);
+                long sourceFrame = in.readLong();
+                try {
+                    branchInfo = new ReplayRecording.BranchInfo(sourceHash, sourceFrame);
+                } catch (IllegalArgumentException exception) {
+                    throw new IOException("Replay branch provenance is invalid.", exception);
+                }
             }
 
             long frameCount = in.readLong();
@@ -214,7 +231,7 @@ public final class ReplayCodec {
                 ReplayRecording.Metadata metadata = new ReplayRecording.Metadata(
                         gameId, romFileName, romSha256, biosSha256, coreVersion,
                         systemType, region, fps);
-                return new ReplayRecording(metadata, initialState, frameCount, events);
+                return new ReplayRecording(metadata, initialState, frameCount, events, branchInfo);
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Replay metadata is invalid: " + exception.getMessage(), exception);
             }

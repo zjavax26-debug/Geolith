@@ -27,7 +27,8 @@ public final class ReplayStore {
     public synchronized File save(ReplayRecording recording) throws IOException {
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(new Date());
-        String base = recording.getMetadata().getGameId() + "_" + timestamp;
+        String base = recording.getMetadata().getGameId()
+                + (recording.isBranch() ? "_branch_" : "_") + timestamp;
         File target = new File(directory, base + ".ngreplay");
         int suffix = 1;
         while (target.exists()) {

@@ -52,8 +52,11 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 - The Replay Library supports import, export, delete and playback. Playback requires the exact same `.NEO` image, Geolith core version, BIOS contents, system and region.
 - The file stores input changes rather than audio/video. Playback regenerates audiovisual output by running the emulation core.
 - The initial serialized state is compressed and included so a replay can begin from the precise point where recording started.
+- Pause during a Replay and press **BRANCH P1** or **BRANCH P2** to create a TAS continuation. The selected player becomes live; the other player's inputs continue from the source Replay while it has remaining frames.
+- Press **STOP** to save the branch as a separate Replay. It stores a compressed checkpoint from the fork frame and the source Replay SHA-256/frame index. The source file is never overwritten.
+- Replay format version 2 stores branch provenance and remains able to read version 1 linear Replays.
 
-The current implementation supports full-length linear Replay, five independent save-state slots, pause/resume and exact one-frame advance. Seeking, player takeover and TAS branching remain future work.
+The current implementation supports full-length Replay, five independent save-state slots, pause/resume, exact one-frame advance and TAS branching from a paused Replay. A branch captures its own core state, lets one player take live control while the other continues the source Replay, and saves as a separate `.ngreplay` file with source provenance. Frame-level editing and timeline seeking remain future work.
 
 ## Pause and Frame Advance
 
