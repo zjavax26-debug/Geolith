@@ -113,6 +113,19 @@ public final class GeolithNative {
         return nativeGetFrameRate();
     }
 
+    /** Capture the core state at a controlled emulation-thread boundary. */
+    public static byte[] serializeState() {
+        if (!loaded) requireLoaded();
+        return nativeSerializeState();
+    }
+
+    /** Restore a core state at a controlled emulation-thread boundary. */
+    public static boolean unserializeState(byte[] state) {
+        if (!loaded) requireLoaded();
+        if (state == null) return false;
+        return nativeUnserializeState(state);
+    }
+
     public static void reset() {
         nativeReset();
     }
@@ -137,6 +150,8 @@ public final class GeolithNative {
     private static native int nativeReadAudio(short[] samples);
     private static native int nativeGetAudioSampleRate();
     private static native float nativeGetFrameRate();
+    private static native byte[] nativeSerializeState();
+    private static native boolean nativeUnserializeState(byte[] state);
     private static native void nativeReset();
     private static native String nativeGetLastError();
     private static native void nativeStopGame();

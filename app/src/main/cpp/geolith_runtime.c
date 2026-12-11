@@ -443,6 +443,91 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetLastError(
     return (*env)->NewStringUTF(env, g_last_error[0] ? g_last_error : "");
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_com_geolith_app_emu_GeolithNative_nativeSerializeState(
+        JNIEnv *env, jclass clazz) {
+    (void)clazz;
+    if (!g_game_loaded) return NULL;
+
+    size_t state_size = retro_serialize_size();
+    if (state_size == 0 || state_size > 16u * 1024u * 1024u
+            || state_size > (size_t)INT32_MAX) {
+        strncpy(g_last_error, "Geolith returned an invalid save-state size.",
+                sizeof(g_last_error) - 1);
+        return NULL;
+    }
+
+    void *state = malloc(state_size);
+    if (!state) {
+        strncpy(g_last_error, "Not enough memory to capture the Replay start state.",
+                sizeof(g_last_error) - 1);
+        return NULL;
+    }
+    if (!retro_serialize(state, state_size)) {
+        memset(state, 0, state_size);
+        free(state);
+        strncpy(g_last_error, "Geolith could not serialize the current game state.",
+                sizeof(g_last_error) - 1);
+        return NULL;
+    }
+
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)state_size);
+    if (result) {
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize)state_size,
+                                   (const jbyte *)state);
+    }
+    memset(state, 0, state_size);
+    free(state);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_geolith_app_emu_GeolithNative_nativeUnserializeState(
+        JNIEnv *env, jclass clazz, jbyteArray serialized) {
+    (void)clazz;
+    if (!g_game_loaded || !serialized) return JNI_FALSE;
+
+    jsize supplied_size = (*env)->GetArrayLength(env, serialized);
+    size_t expected_size = retro_serialize_size();
+    if (supplied_size <= 0 || supplied_size > 16 * 1024 * 1024
+            || expected_size == 0 || (size_t)supplied_size != expected_size) {
+        strncpy(g_last_error, "Save-state size does not match this Geolith core/game.",
+                sizeof(g_last_error) - 1);
+        return JNI_FALSE;
+    }
+
+    void *state = malloc((size_t)supplied_size);
+    if (!state) {
+        strncpy(g_last_error, "Not enough memory to load the Replay start state.",
+                sizeof(g_last_error) - 1);
+        return JNI_FALSE;
+    }
+    (*env)->GetByteArrayRegion(env, serialized, 0, supplied_size, (jbyte *)state);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        memset(state, 0, (size_t)supplied_size);
+        free(state);
+        strncpy(g_last_error, "Could not read the Replay start state.",
+                sizeof(g_last_error) - 1);
+        return JNI_FALSE;
+    }
+
+    bool loaded = retro_unserialize(state, (size_t)supplied_size);
+    memset(state, 0, (size_t)supplied_size);
+    free(state);
+    if (!loaded) {
+        strncpy(g_last_error, "Geolith rejected the Replay start state.",
+                sizeof(g_last_error) - 1);
+        return JNI_FALSE;
+    }
+
+    g_input_masks[0] = 0;
+    g_input_masks[1] = 0;
+    reset_audio_queue();
+    g_last_error[0] = '\\0';
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeStopGame(
         JNIEnv *env, jclass clazz) {

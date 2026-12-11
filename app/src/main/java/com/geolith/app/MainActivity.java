@@ -25,6 +25,9 @@ import com.geolith.app.combo.ComboLibrary;
 import com.geolith.app.combo.ComboSequence;
 import com.geolith.app.emu.GeolithNative;
 import com.geolith.app.emu.GeolithActivity;
+import com.geolith.app.replay.ReplayCodec;
+import com.geolith.app.replay.ReplayRecording;
+import com.geolith.app.replay.ReplayStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -47,6 +50,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_COMBO = 1003;
     private static final int REQUEST_IMPORT_NEO = 1004;
     private static final int REQUEST_EXPORT_NEO = 1005;
+    private static final int REQUEST_IMPORT_REPLAY = 1006;
+    private static final int REQUEST_EXPORT_REPLAY = 1007;
     private static final int MAX_COMBO_FILE_BYTES = 8 * 1024 * 1024;
 
     private final int backgroundColor = Color.rgb(17, 21, 29);
@@ -65,6 +70,10 @@ public final class MainActivity extends Activity {
     private LinearLayout comboList;
     private TextView comboLibraryStatus;
     private String pendingComboExportJson;
+
+    private LinearLayout replayList;
+    private TextView replayLibraryStatus;
+    private File pendingReplayExportFile;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -133,9 +142,31 @@ public final class MainActivity extends Activity {
         content.addView(neoList);
 
         addSectionTitle(content, "Replay & TAS");
-        addInfoCard(content,
-                "Frame-synchronous input foundation",
-                "The previous combo scaffold is being repurposed. Full-match capture and playback, two-player input, frame stepping, save states and replay branching are the next implementation stages; they are not connected to the live emulation loop yet.");
+        TextView replayInstructions = new TextView(this);
+        replayInstructions.setText(
+                "Record a full match from the in-game REC control. Replay stores both players' inputs by emulated frame and the initial game state, not video or audio. Replays can be imported, exported and played again here.");
+        replayInstructions.setTextColor(secondaryText);
+        replayInstructions.setTextSize(13);
+        replayInstructions.setPadding(0, 0, 0, dp(10));
+        content.addView(replayInstructions);
+
+        Button importReplayButton = createButton("Import .ngreplay", true);
+        importReplayButton.setOnClickListener(view -> openReplayPicker());
+        addButtonTo(content, importReplayButton);
+
+        Button refreshReplayButton = createButton("Refresh Replay Library", false);
+        refreshReplayButton.setOnClickListener(view -> refreshReplayLibrary());
+        addButtonTo(content, refreshReplayButton);
+
+        replayLibraryStatus = new TextView(this);
+        replayLibraryStatus.setTextColor(secondaryText);
+        replayLibraryStatus.setTextSize(13);
+        replayLibraryStatus.setPadding(0, dp(4), 0, dp(10));
+        content.addView(replayLibraryStatus);
+
+        replayList = new LinearLayout(this);
+        replayList.setOrientation(LinearLayout.VERTICAL);
+        content.addView(replayList);
 
         addSectionTitle(content, "Legacy Input Sequences");
         Button importComboButton = createButton("Import Legacy Input File", false);
@@ -174,8 +205,270 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Refresh the portable combo library when returning from another screen.
+        // Refresh local Replay and legacy input libraries when returning from another screen.
+        refreshReplayLibrary();
         refreshComboLibrary();
+    }
+
+    private void refreshReplayLibrary() {
+        if (replayList == null || replayLibraryStatus == null) return;
+
+        replayLibraryStatus.setText("Loading Replay Library…");
+        Thread worker = new Thread(() -> {
+            List<File> files = null;
+            String error = null;
+            try {
+                files = new ReplayStore(getApplicationContext()).list();
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+
+            final List<File> loadedFiles = files;
+            final String loadError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                replayList.removeAllViews();
+                if (loadError != null) {
+                    replayLibraryStatus.setText("Replay Library unavailable.");
+                    addInfoCard(replayList, "Could not load Replays", loadError);
+                    return;
+                }
+                int count = loadedFiles == null ? 0 : loadedFiles.size();
+                replayLibraryStatus.setText(count + " Replay file(s)");
+                if (count == 0) {
+                    addInfoCard(replayList, "No Replays yet",
+                            "Start a game, press REC, play, then press STOP. The completed .ngreplay file will appear here.");
+                    return;
+                }
+                for (File file : loadedFiles) addReplayRow(file);
+            });
+        }, "Geolith-replay-library");
+        worker.start();
+    }
+
+    private void addReplayRow(File file) {
+        LinearLayout card = createCard();
+        try {
+            ReplayRecording replay = ReplayCodec.read(file);
+            ReplayRecording.Metadata metadata = replay.getMetadata();
+
+            TextView title = new TextView(this);
+            title.setText(metadata.getGameId().toUpperCase(Locale.ROOT)
+                    + " • " + file.getName());
+            title.setTextColor(primaryText);
+            title.setTextSize(14);
+            title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            card.addView(title);
+
+            TextView details = new TextView(this);
+            details.setText(metadata.getSystemType().toUpperCase(Locale.ROOT)
+                    + " / " + metadata.getRegion().toUpperCase(Locale.ROOT)
+                    + " • " + replay.getFrameCount() + " frames"
+                    + " • " + String.format(Locale.US, "%.1f s", replay.getDurationSeconds())
+                    + " • " + replay.getEvents().size() + " input changes");
+            details.setTextColor(secondaryText);
+            details.setTextSize(12);
+            details.setPadding(0, dp(5), 0, 0);
+            card.addView(details);
+
+            TextView size = new TextView(this);
+            size.setText(String.format(Locale.US, "%.1f KB", file.length() / 1024.0));
+            size.setTextColor(secondaryText);
+            size.setTextSize(11);
+            size.setPadding(0, dp(3), 0, 0);
+            card.addView(size);
+
+            card.setClickable(true);
+            card.setFocusable(true);
+            card.setOnClickListener(view -> showReplayDetails(file, replay));
+        } catch (Exception exception) {
+            TextView invalid = new TextView(this);
+            invalid.setText(file.getName() + " • Invalid Replay: " + exception.getMessage());
+            invalid.setTextColor(0xffffa08a);
+            invalid.setTextSize(12);
+            card.addView(invalid);
+        }
+        addCardTo(replayList, card);
+    }
+
+    private void showReplayDetails(File file, ReplayRecording replay) {
+        String[] actions = {"Play Replay", "Export .ngreplay", "Delete"};
+        new AlertDialog.Builder(this)
+                .setTitle(replay.getMetadata().getGameId().toUpperCase(Locale.ROOT))
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) launchReplay(file, replay);
+                    else if (which == 1) beginReplayExport(file);
+                    else if (which == 2) confirmDeleteReplay(file);
+                })
+                .show();
+    }
+
+    private void launchReplay(File replayFile, ReplayRecording replay) {
+        try {
+            ReplayRecording.Metadata metadata = replay.getMetadata();
+            File rom = findRomForReplay(metadata);
+            String preparedRegion = prepareGeolithSystemDirectory(metadata.getSystemType());
+            if (!preparedRegion.equalsIgnoreCase(metadata.getRegion())) {
+                throw new IOException("Replay requires BIOS region " + metadata.getRegion()
+                        + ", but the available BIOS resolves to " + preparedRegion + ".");
+            }
+
+            Intent intent = new Intent(this, GeolithActivity.class);
+            intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, rom.getAbsolutePath());
+            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY,
+                    new File(getFilesDir(), "geolith-system").getAbsolutePath());
+            intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY,
+                    getSaveDirectory().getAbsolutePath());
+            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, metadata.getSystemType());
+            intent.putExtra(GeolithActivity.EXTRA_REGION, metadata.getRegion());
+            intent.putExtra(GeolithActivity.EXTRA_REPLAY_PATH, replayFile.getAbsolutePath());
+            startActivity(intent);
+        } catch (Exception exception) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Could not play Replay")
+                    .setMessage(exception.getMessage())
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
+    }
+
+    private File findRomForReplay(ReplayRecording.Metadata metadata) throws IOException {
+        File expected = new File(getConvertedDirectory(), metadata.getRomFileName());
+        if (expected.isFile()
+                && metadata.getRomSha256().equalsIgnoreCase(ReplayCodec.sha256File(expected))) {
+            return expected;
+        }
+
+        File[] candidates = getConvertedDirectory().listFiles((directory, name) ->
+                name.toLowerCase(Locale.ROOT).endsWith(".neo"));
+        if (candidates != null) {
+            for (File candidate : candidates) {
+                if (metadata.getRomSha256().equalsIgnoreCase(ReplayCodec.sha256File(candidate))) {
+                    return candidate;
+                }
+            }
+        }
+        throw new IOException("The exact .NEO image used by this Replay is not in the Converted ROM Library. Import that image first.");
+    }
+
+    private void openReplayPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/octet-stream",
+                "application/x-geolith-replay"
+        });
+        startActivityForResult(intent, REQUEST_IMPORT_REPLAY);
+    }
+
+    private void importReplayFile(Uri uri) {
+        replayLibraryStatus.setText("Importing and validating Replay…");
+        Thread worker = new Thread(() -> {
+            String error = null;
+            String importedFileName = null;
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("The selected file could not be opened.");
+                ReplayRecording replay = ReplayCodec.read(input);
+                File saved = new ReplayStore(getApplicationContext()).save(replay);
+                importedFileName = saved.getName();
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final String importError = error;
+            final String savedName = importedFileName;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (importError == null) {
+                    Toast.makeText(this, "Imported Replay: " + savedName,
+                            Toast.LENGTH_LONG).show();
+                    refreshReplayLibrary();
+                } else {
+                    replayLibraryStatus.setText("Replay import failed.");
+                    Toast.makeText(this, "Could not import Replay: " + importError,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "Geolith-replay-import");
+        worker.start();
+    }
+
+    private void beginReplayExport(File file) {
+        pendingReplayExportFile = file;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, file.getName());
+        startActivityForResult(intent, REQUEST_EXPORT_REPLAY);
+    }
+
+    private void writeReplayExport(Uri destination) {
+        File source = pendingReplayExportFile;
+        pendingReplayExportFile = null;
+        if (source == null || !source.isFile()) {
+            Toast.makeText(this, "Replay file is no longer available.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try (InputStream input = new FileInputStream(source);
+                 OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) throw new IOException("The selected destination could not be opened.");
+                byte[] buffer = new byte[32 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.flush();
+            } catch (Exception exception) {
+                error = exception.getMessage();
+            }
+            final String exportError = error;
+            runOnUiThread(() -> {
+                if (exportError == null) {
+                    Toast.makeText(this, "Replay exported.", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Replay export failed: " + exportError,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "Geolith-replay-export");
+        worker.start();
+    }
+
+    private void confirmDeleteReplay(File file) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete Replay?")
+                .setMessage("This will permanently delete " + file.getName() + ".")
+                .setPositiveButton("Delete", (dialog, which) -> deleteReplay(file))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void deleteReplay(File file) {
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try {
+                new ReplayStore(getApplicationContext()).delete(file);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+            }
+            final String deleteError = error;
+            runOnUiThread(() -> {
+                if (deleteError == null) {
+                    Toast.makeText(this, "Replay deleted.", Toast.LENGTH_SHORT).show();
+                    refreshReplayLibrary();
+                } else {
+                    Toast.makeText(this, "Could not delete Replay: " + deleteError,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "Geolith-replay-delete");
+        worker.start();
     }
 
     private void refreshComboLibrary() {
@@ -632,6 +925,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_IMPORT_REPLAY) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importReplayFile(data.getData());
+            }
+            return;
+        }
+
+        if (requestCode == REQUEST_EXPORT_REPLAY) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                writeReplayExport(data.getData());
+            } else {
+                pendingReplayExportFile = null;
+            }
+            return;
+        }
 
         if (requestCode == REQUEST_IMPORT_COMBO) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {

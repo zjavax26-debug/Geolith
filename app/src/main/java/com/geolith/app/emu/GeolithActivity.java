@@ -21,8 +21,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.geolith.app.combo.ComboSequence;
+import com.geolith.app.replay.ReplayCodec;
+import com.geolith.app.replay.ReplayPlaybackCursor;
+import com.geolith.app.replay.ReplayRecording;
+import com.geolith.app.replay.ReplayRecorder;
+import com.geolith.app.replay.ReplayStore;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.Locale;
 
 /**
  * Minimal Android-native Geolith frontend.
@@ -37,6 +44,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     public static final String EXTRA_SAVE_DIRECTORY = "com.geolith.app.extra.SAVE_DIRECTORY";
     public static final String EXTRA_SYSTEM_TYPE = "com.geolith.app.extra.SYSTEM_TYPE";
     public static final String EXTRA_REGION = "com.geolith.app.extra.REGION";
+    public static final String EXTRA_REPLAY_PATH = "com.geolith.app.extra.REPLAY_PATH";
 
     private static final int ID_A = ComboSequence.A;
     private static final int ID_B = ComboSequence.B;
@@ -63,6 +71,17 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private volatile int selectedPlayer = 1;
     private Button playerOneButton;
     private Button playerTwoButton;
+    private Button replayRecordButton;
+    private Button replayStopButton;
+    private Button replayPlayButton;
+    private final ReplayRecorder replayRecorder = new ReplayRecorder();
+    private volatile boolean recordStartRequested;
+    private volatile boolean recordStopRequested;
+    private volatile boolean playLastRequested;
+    private volatile ReplayPlaybackCursor playbackCursor;
+    private volatile ReplayRecording lastReplay;
+    private ReplayRecording.Metadata replayMetadata;
+    private String replayPath;
     private Bitmap frameBitmap;
     private int[] framePixels = new int[304 * 224];
     private final Paint bitmapPaint = new Paint();
@@ -82,6 +101,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         saveDirectory = getIntent().getStringExtra(EXTRA_SAVE_DIRECTORY);
         systemType = getIntent().getStringExtra(EXTRA_SYSTEM_TYPE);
         region = getIntent().getStringExtra(EXTRA_REGION);
+        replayPath = getIntent().getStringExtra(EXTRA_REPLAY_PATH);
 
         if (systemType == null) systemType = "aes";
         if (region == null) region = "eu";
@@ -118,6 +138,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 dp(86), dp(44), Gravity.TOP | Gravity.END);
         closeParams.setMargins(dp(8), dp(8), dp(8), 0);
         root.addView(closeButton, closeParams);
+
+        LinearLayout replayBar = buildReplayControls();
+        FrameLayout.LayoutParams replayParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        replayParams.setMargins(dp(4), dp(50), dp(4), 0);
+        root.addView(replayBar, replayParams);
 
         LinearLayout controls = buildControls();
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
@@ -200,6 +228,166 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         return container;
     }
 
+    private LinearLayout buildReplayControls() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(4), dp(3), dp(4), dp(3));
+        bar.setBackgroundColor(0xcc171b22);
+
+        replayRecordButton = makeButton("REC");
+        replayStopButton = makeButton("STOP");
+        replayPlayButton = makeButton("PLAY LAST");
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                dp(78), dp(40));
+        params.setMargins(dp(2), 0, dp(2), 0);
+        bar.addView(replayRecordButton, new LinearLayout.LayoutParams(
+                params.width, params.height));
+        bar.addView(replayStopButton, new LinearLayout.LayoutParams(
+                params.width, params.height));
+        bar.addView(replayPlayButton, new LinearLayout.LayoutParams(
+                dp(94), params.height));
+
+        replayRecordButton.setOnClickListener(view -> requestRecordStart());
+        replayStopButton.setOnClickListener(view -> requestRecordStop());
+        replayPlayButton.setOnClickListener(view -> requestPlayLast());
+
+        replayStopButton.setEnabled(false);
+        replayPlayButton.setEnabled(false);
+        return bar;
+    }
+
+    private void requestRecordStart() {
+        if (!coreStarted || !running || replayMetadata == null) {
+            showStatus("Wait until the game is ready before recording.");
+            return;
+        }
+        if (playbackCursor != null || replayRecorder.isRecording() || recordStartRequested) {
+            showStatus("Stop the current Replay before starting another recording.");
+            return;
+        }
+        recordStartRequested = true;
+        replayRecordButton.setEnabled(false);
+        replayStopButton.setEnabled(true);
+        showStatus("Preparing Replay start state…");
+    }
+
+    private void requestRecordStop() {
+        if (!replayRecorder.isRecording() && !recordStartRequested) return;
+        recordStopRequested = true;
+        replayStopButton.setEnabled(false);
+        showStatus("Finishing Replay at the next frame boundary…");
+    }
+
+    private void requestPlayLast() {
+        ReplayRecording replay = lastReplay;
+        if (replay == null) {
+            showStatus("No saved Replay is available in this session yet.");
+            return;
+        }
+        if (replayRecorder.isRecording() || recordStartRequested) {
+            showStatus("Stop recording before starting playback.");
+            return;
+        }
+        playLastRequested = true;
+        replayPlayButton.setEnabled(false);
+        showStatus("Restoring the Replay start state…");
+    }
+
+    private void updateReplayButtons(boolean recording, boolean saving, boolean playing) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (replayRecordButton != null) replayRecordButton.setEnabled(!recording && !saving && !playing);
+            if (replayStopButton != null) replayStopButton.setEnabled(recording);
+            if (replayPlayButton != null) replayPlayButton.setEnabled(lastReplay != null && !recording && !saving);
+        });
+    }
+
+    private void saveReplayAsync(ReplayRecording replay) {
+        updateReplayButtons(false, true, false);
+        showStatus("Saving compact .ngreplay file…");
+        Thread worker = new Thread(() -> {
+            File savedFile = null;
+            String error = null;
+            try {
+                savedFile = new ReplayStore(getApplicationContext()).save(replay);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final File resultFile = savedFile;
+            final String saveError = error;
+            runOnUiThread(() -> {
+                if (saveError == null) {
+                    lastReplay = replay;
+                    showStatus("Replay saved • " + resultFile.getName());
+                    updateReplayButtons(false, false, false);
+                    android.widget.Toast.makeText(this,
+                            "Saved Replay: " + resultFile.getName(),
+                            android.widget.Toast.LENGTH_LONG).show();
+                } else {
+                    showStatus("Could not save Replay: " + saveError);
+                    updateReplayButtons(false, false, false);
+                }
+            });
+        }, "Geolith-replay-save");
+        worker.start();
+    }
+
+    private ReplayRecording.Metadata createReplayMetadata() throws IOException {
+        File rom = new File(neoPath);
+        String fileName = rom.getName();
+        String baseName = fileName.toLowerCase(Locale.ROOT).endsWith(".neo")
+                ? fileName.substring(0, fileName.length() - 4) : fileName;
+        String gameId = baseName.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_-]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (gameId.isEmpty()) gameId = "neogeo";
+        if (gameId.length() > 64) gameId = gameId.substring(0, 64);
+        double fps = GeolithNative.getFrameRate();
+        return new ReplayRecording.Metadata(
+                gameId, fileName, ReplayCodec.sha256File(rom),
+                GeolithNative.getGeolithVersion(), systemType, region, fps);
+    }
+
+    private void validateReplayForCurrentGame(ReplayRecording replay) throws IOException {
+        ReplayRecording.Metadata metadata = replay.getMetadata();
+        if (!metadata.getRomSha256().equalsIgnoreCase(ReplayCodec.sha256File(new File(neoPath)))) {
+            throw new IOException("This Replay belongs to a different .NEO image.");
+        }
+        if (!metadata.getSystemType().equalsIgnoreCase(systemType)
+                || !metadata.getRegion().equalsIgnoreCase(region)) {
+            throw new IOException("Replay BIOS mode or region does not match the selected game session.");
+        }
+        String coreVersion = GeolithNative.getGeolithVersion();
+        if (!metadata.getCoreVersion().equals(coreVersion)) {
+            throw new IOException("Replay was recorded with Geolith core " + metadata.getCoreVersion()
+                    + "; this build uses " + coreVersion + ".");
+        }
+        if (Math.abs(metadata.getFrameRateHz() - GeolithNative.getFrameRate()) > 0.05) {
+            throw new IOException("Replay frame rate does not match this Geolith session.");
+        }
+    }
+
+    private void armLoadedReplay(ReplayRecording replay) throws IOException {
+        validateReplayForCurrentGame(replay);
+        if (!GeolithNative.unserializeState(replay.getInitialState())) {
+            String reason = GeolithNative.getLastError();
+            throw new IOException(reason == null || reason.isEmpty()
+                    ? "Geolith could not restore the Replay start state." : reason);
+        }
+        lastReplay = replay;
+        playbackCursor = new ReplayPlaybackCursor(replay);
+        inputState.releaseAll();
+        touchMasks[0] = 0;
+        touchMasks[1] = 0;
+        updateReplayButtons(false, false, true);
+        showStatus("Replay playing • " + replay.getMetadata().getGameId().toUpperCase(Locale.ROOT));
+    }
+
     private Button inputButton(String label, int inputId, int widthDp) {
         Button button = makeButton(label);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -239,7 +427,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private synchronized void setInput(int player, int buttonMask, boolean down) {
-        if (player != 1 && player != 2) return;
+        if ((player != 1 && player != 2) || playbackCursor != null) return;
         int index = player - 1;
         if (down) touchMasks[index] |= buttonMask;
         else touchMasks[index] &= ~buttonMask;
@@ -248,7 +436,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
     private synchronized void selectPlayer(int player) {
         if (player != 1 && player != 2) return;
-        if (selectedPlayer == player) return;
+        if (selectedPlayer == player || playbackCursor != null) return;
         inputState.releaseSource(NeoGeoInputState.Source.TOUCH);
         touchMasks[0] = 0;
         touchMasks[1] = 0;
@@ -307,6 +495,23 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return;
             }
 
+            try {
+                replayMetadata = createReplayMetadata();
+                if (replayPath != null && !replayPath.isEmpty()) {
+                    ReplayRecording replay = ReplayCodec.read(new File(replayPath));
+                    armLoadedReplay(replay);
+                } else {
+                    lastReplay = null;
+                    playbackCursor = null;
+                    updateReplayButtons(false, false, false);
+                }
+            } catch (Exception exception) {
+                GeolithNative.stopGame();
+                showStatus("Replay could not start: " + exception.getMessage());
+                loaderThread = null;
+                return;
+            }
+
             if (!surfaceAvailable || isFinishing() || isDestroyed()) {
                 GeolithNative.stopGame();
                 loaderThread = null;
@@ -343,10 +548,94 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         boolean renderEveryOtherFrame = false;
 
         while (running) {
+            if (recordStartRequested) {
+                recordStartRequested = false;
+                try {
+                    byte[] startState = GeolithNative.serializeState();
+                    if (startState == null || startState.length == 0) {
+                        throw new IOException("Geolith could not capture the Replay start state.");
+                    }
+                    replayRecorder.start(replayMetadata, startState);
+                    java.util.Arrays.fill(startState, (byte) 0);
+                    recordStopRequested = false;
+                    updateReplayButtons(true, false, false);
+                    showStatus("REC • recording both players at native frame boundaries");
+                } catch (Exception exception) {
+                    showStatus("Could not start Replay: " + exception.getMessage());
+                    updateReplayButtons(false, false, false);
+                }
+            }
+
+            if (playLastRequested) {
+                playLastRequested = false;
+                ReplayRecording replay = lastReplay;
+                try {
+                    if (replay == null) throw new IOException("No saved Replay is available.");
+                    armLoadedReplay(replay);
+                } catch (Exception exception) {
+                    playbackCursor = null;
+                    showStatus("Could not play Replay: " + exception.getMessage());
+                    updateReplayButtons(false, false, false);
+                }
+            }
+
             long frameStart = System.nanoTime();
-            int playerOneMask = NeoGeoInputMapper.toLibretroMask(inputState.getButtons(1));
-            int playerTwoMask = NeoGeoInputMapper.toLibretroMask(inputState.getButtons(2));
-            GeolithNative.runFrame(playerOneMask, playerTwoMask);
+            int logicalPlayerOne;
+            int logicalPlayerTwo;
+            ReplayPlaybackCursor cursor = playbackCursor;
+            if (cursor != null) {
+                ReplayPlaybackCursor.FrameInput replayInput = cursor.nextFrame();
+                if (replayInput == null) {
+                    playbackCursor = null;
+                    inputState.releaseAll();
+                    touchMasks[0] = 0;
+                    touchMasks[1] = 0;
+                    logicalPlayerOne = 0;
+                    logicalPlayerTwo = 0;
+                    showStatus("Replay finished • live controls are available");
+                    updateReplayButtons(false, false, false);
+                } else {
+                    logicalPlayerOne = replayInput.getPlayerOne();
+                    logicalPlayerTwo = replayInput.getPlayerTwo();
+                }
+            } else {
+                logicalPlayerOne = inputState.getButtons(1);
+                logicalPlayerTwo = inputState.getButtons(2);
+            }
+
+            int playerOneMask = NeoGeoInputMapper.toLibretroMask(logicalPlayerOne);
+            int playerTwoMask = NeoGeoInputMapper.toLibretroMask(logicalPlayerTwo);
+            long nativeFrame = GeolithNative.runFrame(playerOneMask, playerTwoMask);
+            if (nativeFrame < 0) {
+                showStatus("Geolith stopped accepting emulated frames.");
+                running = false;
+                break;
+            }
+            if (replayRecorder.isRecording()) {
+                try {
+                    replayRecorder.recordFrame(logicalPlayerOne, logicalPlayerTwo);
+                    long recordedFrames = replayRecorder.getFrameCount();
+                    if (recordedFrames % 300 == 0) {
+                        showStatus("REC • " + recordedFrames + " frames • "
+                                + String.format(Locale.US, "%.1f s",
+                                recordedFrames / replayMetadata.getFrameRateHz()));
+                    }
+                } catch (RuntimeException exception) {
+                    recordStopRequested = true;
+                    showStatus("Replay recording stopped: " + exception.getMessage());
+                }
+            }
+            if (recordStopRequested && replayRecorder.isRecording()) {
+                recordStopRequested = false;
+                try {
+                    ReplayRecording completed = replayRecorder.finish();
+                    saveReplayAsync(completed);
+                } catch (Exception exception) {
+                    replayRecorder.cancel();
+                    showStatus("Could not finish Replay: " + exception.getMessage());
+                    updateReplayButtons(false, false, false);
+                }
+            }
             long emulationNanos = System.nanoTime() - frameStart;
             averageEmulationNanos = averageEmulationNanos == 0
                     ? emulationNanos
@@ -495,6 +784,18 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         renderThread = null;
         audioThread = null;
 
+        if (replayRecorder.isRecording()) {
+            try {
+                ReplayRecording completed = replayRecorder.finish();
+                saveReplayAsync(completed);
+            } catch (Exception exception) {
+                replayRecorder.cancel();
+            }
+        }
+        recordStartRequested = false;
+        recordStopRequested = false;
+        playLastRequested = false;
+        playbackCursor = null;
         if (coreStarted) {
             GeolithNative.stopGame();
             coreStarted = false;
