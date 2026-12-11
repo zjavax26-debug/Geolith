@@ -305,7 +305,6 @@ public final class MainActivity extends Activity {
     }
 
     private void showReplayDetails(File file, ReplayRecording replay) {
-        String[] actions = {"Play Replay", "Export .ngreplay", "Delete"};
         ReplayRecording.Metadata metadata = replay.getMetadata();
         StringBuilder details = new StringBuilder();
         details.append(metadata.getSystemType().toUpperCase(Locale.ROOT))
@@ -325,11 +324,12 @@ public final class MainActivity extends Activity {
                 .setTitle(metadata.getGameId().toUpperCase(Locale.ROOT)
                         + (replay.isBranch() ? " • TAS BRANCH" : ""))
                 .setMessage(details.toString())
-                .setItems(actions, (dialog, which) -> {
-                    if (which == 0) launchReplay(file, replay);
-                    else if (which == 1) beginReplayExport(file);
-                    else if (which == 2) confirmDeleteReplay(file);
-                })
+                .setPositiveButton("Play Replay",
+                        (dialog, which) -> launchReplay(file, replay))
+                .setNeutralButton("Export",
+                        (dialog, which) -> beginReplayExport(file))
+                .setNegativeButton("Delete",
+                        (dialog, which) -> confirmDeleteReplay(file))
                 .show();
     }
 

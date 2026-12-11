@@ -1,6 +1,0 @@
-[submodule "third_party/geolith"]
-	path = third_party/geolith
-	url = https://github.com/libretro/geolith-libretro.git
-[submodule "third_party/lithogen"]
-	path = third_party/lithogen
-	url = https://github.com/carmiker/lithogen.git

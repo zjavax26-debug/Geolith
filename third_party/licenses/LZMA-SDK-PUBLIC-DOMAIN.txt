@@ -1,8 +1,0 @@
-The LZMA SDK source files compiled by the pinned Geolith build identify their
-source components as public domain by Igor Pavlov in the individual source
-headers (for example, deps/lzma/src/Alloc.c and deps/lzma/src/LzmaDec.c).
-
-The corresponding upstream source is retained in the pinned Geolith
-submodule at libretro/geolith-libretro commit
-b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43. Retain the original file headers
-and source provenance when redistributing or modifying these components.
