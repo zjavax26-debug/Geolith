@@ -132,17 +132,17 @@ public final class MainActivity extends Activity {
         neoList.setOrientation(LinearLayout.VERTICAL);
         content.addView(neoList);
 
-        addSectionTitle(content, "Combo Recorder");
+        addSectionTitle(content, "Replay & TAS");
         addInfoCard(content,
-                "Geolith frame-based recording",
-                "The shared combo format and library are ready. In-game recording and playback will be enabled after the Geolith Android frontend is integrated.");
+                "Frame-synchronous input foundation",
+                "The previous combo scaffold is being repurposed. Full-match capture and playback, two-player input, frame stepping, save states and replay branching are the next implementation stages; they are not connected to the live emulation loop yet.");
 
-        addSectionTitle(content, "Combo Library");
-        Button importComboButton = createButton("Import Combo File", false);
+        addSectionTitle(content, "Legacy Input Sequences");
+        Button importComboButton = createButton("Import Legacy Input File", false);
         importComboButton.setOnClickListener(view -> openComboPicker());
         addButtonTo(content, importComboButton);
 
-        Button refreshComboButton = createButton("Refresh Combo Library", false);
+        Button refreshComboButton = createButton("Refresh Legacy Inputs", false);
         refreshComboButton.setOnClickListener(view -> refreshComboLibrary());
         addButtonTo(content, refreshComboButton);
 
@@ -183,7 +183,7 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        comboLibraryStatus.setText("Loading saved combos…");
+        comboLibraryStatus.setText("Loading legacy input sequences…");
         Thread worker = new Thread(() -> {
             List<ComboLibrary.Entry> entries = null;
             String error = null;
@@ -207,15 +207,15 @@ public final class MainActivity extends Activity {
                 comboList.removeAllViews();
                 if (loadError != null) {
                     comboLibraryStatus.setText("Could not load saved combos.");
-                    addInfoCard(comboList, "Combo Library unavailable", loadError);
+                    addInfoCard(comboList, "Legacy input library unavailable", loadError);
                     return;
                 }
 
                 int count = loadedEntries == null ? 0 : loadedEntries.size();
-                comboLibraryStatus.setText(count + " saved combo(s)");
+                comboLibraryStatus.setText(count + " legacy input sequence(s)");
                 if (count == 0) {
-                    addInfoCard(comboList, "No saved combos yet",
-                            "Record a sequence during gameplay and choose Stop and Save Recording. It will appear here when you return from the game.");
+                    addInfoCard(comboList, "No legacy input sequences yet",
+                            "Existing .ngcombo.json files can still be imported here. New full-match .ngreplay files will be stored in the Replay Library.");
                     return;
                 }
 
@@ -319,10 +319,10 @@ public final class MainActivity extends Activity {
         nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setText(entry.getSequence().getName());
         nameInput.setSelection(nameInput.length());
-        nameInput.setHint("Combo name");
+        nameInput.setHint("Input sequence name");
 
         new AlertDialog.Builder(this)
-                .setTitle("Rename combo")
+                .setTitle("Rename input sequence")
                 .setView(nameInput)
                 .setPositiveButton("Save", (dialog, which) ->
                         renameCombo(entry, nameInput.getText().toString()))
@@ -356,10 +356,10 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (renameError == null) {
-                    Toast.makeText(this, "Combo renamed.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Input sequence renamed.", Toast.LENGTH_SHORT).show();
                     refreshComboLibrary();
                 } else {
-                    Toast.makeText(this, "Could not rename combo: " + renameError,
+                    Toast.makeText(this, "Could not rename input sequence: " + renameError,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -454,12 +454,12 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (importError == null) {
-                    Toast.makeText(this, "Imported combo: " + name,
+                    Toast.makeText(this, "Imported legacy input sequence: " + name,
                             Toast.LENGTH_LONG).show();
                     refreshComboLibrary();
                 } else {
                     comboLibraryStatus.setText("Combo import failed.");
-                    Toast.makeText(this, "Could not import combo: " + importError,
+                    Toast.makeText(this, "Could not import legacy input file: " + importError,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -471,7 +471,7 @@ public final class MainActivity extends Activity {
         final String json = pendingComboExportJson;
         pendingComboExportJson = null;
         if (json == null) {
-            Toast.makeText(this, "No combo export is pending.",
+            Toast.makeText(this, "No legacy input export is pending.",
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -497,10 +497,10 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (exportError == null) {
-                    Toast.makeText(this, "Combo exported successfully.",
+                    Toast.makeText(this, "Legacy input file exported successfully.",
                             Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, "Could not export combo: " + exportError,
+                    Toast.makeText(this, "Could not export legacy input file: " + exportError,
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -510,8 +510,8 @@ public final class MainActivity extends Activity {
 
     private void confirmDeleteCombo(ComboLibrary.Entry entry) {
         new AlertDialog.Builder(this)
-                .setTitle("Delete combo?")
-                .setMessage("This will permanently delete " + entry.getSequence().getName() + ".")
+                .setTitle("Delete legacy input sequence?")
+                .setMessage("This will permanently delete the legacy input sequence " + entry.getSequence().getName() + ".")
                 .setPositiveButton("Delete", (dialog, which) -> deleteCombo(entry))
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -526,7 +526,7 @@ public final class MainActivity extends Activity {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
-                    Toast.makeText(this, "Combo deleted.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Legacy input sequence deleted.", Toast.LENGTH_SHORT).show();
                     refreshComboLibrary();
                 });
             } catch (Exception exception) {
@@ -535,7 +535,7 @@ public final class MainActivity extends Activity {
                         ? exception.getClass().getSimpleName() : message;
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, "Could not delete combo: " + error,
+                        Toast.makeText(this, "Could not delete legacy input sequence: " + error,
                                 Toast.LENGTH_LONG).show();
                     }
                 });

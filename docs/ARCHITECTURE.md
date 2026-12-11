@@ -8,7 +8,7 @@ Geolith is a small Android application for Neo Geo AES/MVS. Keep the Android UI,
 
 ### Android application
 
-Owns the local game/BIOS ZIP library, conversion action, converted-image library, MVS/AES selection, BIOS inspection, touch controls and combo browser. It does not import or store ROM-set DAT files.
+Owns the local game/BIOS ZIP library, conversion action, converted-image library, MVS/AES selection, BIOS inspection, touch controls and Replay/TAS browser. It does not import or store ROM-set DAT files.
 
 ### ROM identification and conversion
 
@@ -44,7 +44,7 @@ The Java gameplay Activity runs the core at its reported frame rate, draws to a 
 
 ### Combo layer
 
-NeoGeoInputState, SharedComboController and ComboPlaybackCursor maintain logical input state and frame-indexed .ngcombo.json sequences. The file format remains stable so previously saved combo files continue to load. Native recording/playback at Geolith's completed-frame boundary remains a follow-on task.
+NeoGeoInputState already combines TOUCH, PHYSICAL and MACRO input sources for two players. ComboSequence, ComboRecorder, ComboPlaybackCursor and SharedComboController provide a partial frame-indexed, single-player input timeline. They are not yet wired to GeolithActivity or the actual native retro_run() boundary. The old .ngcombo.json format is now legacy import compatibility; full-match Replay will use a new versioned format with both players, ROM identity, core/BIOS metadata and frame-count validation. Native TAS branching will build on deterministic save states.
 
 ## Android build
 

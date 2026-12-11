@@ -9,7 +9,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 - Neo Geo AES/MVS only.
 - Keep the APK small and avoid bundling unrelated runtimes.
 - Preserve imported game and BIOS ZIP files.
-- Retain the portable combo library for future frame-synchronous recording and playback.
+- Retain legacy .ngcombo.json imports while replacing the old combo concept with full-match Replay and TAS.
 
 ## Components
 
@@ -17,9 +17,9 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 |---|---|
 | Geolith core | Neo Geo AES/MVS emulation, cartridge boards, video, audio and runtime protection |
 | Lithogen | Builds supported Neo Geo ZIP sets into .NEO cartridge images |
-| Android app | ROM/BIOS library, conversion, MVS/AES selection, BIOS inspection, touch controls and combo library |
+| Android app | ROM/BIOS library, conversion, MVS/AES selection, BIOS inspection, touch controls and Replay/TAS library |
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
-| Combo layer | Stores frame-indexed button snapshots in the portable combo format |
+| Replay/input layer | Reuses frame-indexed button snapshots as the foundation for full-match, two-player input recordings |
 
 Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored in the in-app Converted ROM Library. You can open any saved image directly in Geolith, import an existing .NEO file, or export a copy to a location you choose.
 

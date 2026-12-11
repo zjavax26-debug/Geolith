@@ -1,8 +1,8 @@
-# Combo file format
+# Legacy input-sequence format
 
-Geolith stores input sequences as versioned JSON files using the .ngcombo.json extension. A combo records button-state changes at emulated-frame positions so it can be replayed independently of screen resolution or touch-control layout.
+The former combo scaffold used versioned JSON files with the .ngcombo.json extension. These files contain a single player's button-state changes indexed by emulated frame. They remain supported as legacy imports only; they are not the new full-match Replay format.
 
-## Schema
+## Legacy schema
 
 - format identifies the stable combo serialization format.
 - schemaVersion is currently 1.
@@ -14,11 +14,11 @@ Geolith stores input sequences as versioned JSON files using the .ngcombo.json e
 
 The serialization format identifier and schema are intentionally unchanged so existing locally saved combos remain compatible.
 
-## Storage and transfer
+## Legacy storage and transfer
 
 Combo files are stored in the app-private combo library. Import and export use Android's document picker. No broad storage permission is required. Imports are limited to 8 MB and validated by the versioned JSON codec.
 
-## Playback and recording
+## Legacy playback and recording
 
-The combo model is frame-indexed. Deterministic playback requires recording and replay to be connected to the emulator's completed-frame boundary. The shared Java controller maintains logical button snapshots; native integration remains a follow-on feature.
+The legacy sequence model is frame-indexed but single-player. The Java controller scaffold is not connected to GeolithActivity's live retro_run() loop. New Replay files will record both player ports at the native frame boundary and include game/core/BIOS identity.
 

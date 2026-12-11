@@ -19,13 +19,23 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [ ] Improve physical game-controller support.
 - [ ] Add configurable touch-control size and placement.
 
-## Phase 3 — Combo integration
-- [x] Retain the portable frame-indexed .ngcombo.json format and local combo library.
-- [ ] Connect recording to Geolith's completed-frame boundary.
-- [ ] Connect playback to frame-synchronous input injection.
-- [ ] Verify timing and cancellation with longer combinations.
+## Phase 3 — Replay foundation
+- [x] Retain .ngcombo.json as a legacy import format; stop treating isolated combos as the main feature.
+- [ ] Connect input capture to the exact native retro_run() frame boundary.
+- [ ] Add two-player input masks to the native runtime and frame-indexed capture/playback.
+- [ ] Define and implement the versioned .ngreplay format with ROM SHA-256, core version, BIOS mode/region, frame rate and two-player inputs.
+- [ ] Add Replay Library import/export, validation, seek, pause and deterministic playback.
+- [ ] Verify long replays across MVS/AES, BIOS regions and supported ROM variants.
 
-## Phase 4 — ROM support expansion
+## Phase 4 — Save states and TAS
+- [ ] Expose retro_serialize_size(), retro_serialize() and retro_unserialize() through JNI.
+- [ ] Wrap native state bytes in a versioned state file with ROM/core/BIOS identity and checksums.
+- [ ] Add pause and exact single-frame advance, plus state slots/bookmarks.
+- [ ] Add replay takeover: hand control to P1 or P2 at a chosen frame while preserving the other player's recorded input.
+- [ ] Save a takeover as a separate branch replay with a self-contained starting state; never overwrite the source replay.
+- [ ] Add frame-level input editing and deterministic re-recording tools for TAS.
+
+## Phase 5 — ROM support expansion
 - [x] Preserve strict conversion for standard-compatible sets.
 - [x] Allow a quiet retry only for CRC-only mismatches.
 - [ ] Add explicit recipes only when a set has verified region layouts and transforms.
