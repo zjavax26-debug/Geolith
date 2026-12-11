@@ -38,7 +38,7 @@ The Java gameplay Activity runs the core at its reported frame rate, draws to a 
 ### BIOS
 
 - MVS uses neogeo.zip; the Europe path requires sp-s2.sp1, 000-lo.lo, sfix.sfix and sm1.sm1.
-- AES uses aes.zip.
+- AES uses aes.zip. If it is not imported, the Android frontend may stage a minimal private aes.zip from neo-epo.bin / neo-po.bin and 000-lo.lo found in neogeo.zip. The source archive is never modified.
 - The inspector lists ZIP members and checks required MVS filenames.
 - Alternate BIOS member names are accepted only through explicit aliases with exact CRC32 fingerprints.
 

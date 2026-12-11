@@ -817,7 +817,7 @@ public final class MainActivity extends Activity {
 
         if (archives.length == 0) {
             addInfoCard(romList, "No ROM archives yet",
-                    "Import a game ZIP and the BIOS archive for the selected system: neogeo.zip (MVS) or aes.zip (AES). Use Inspect BIOS contents to check required files.");
+                    "Import a game ZIP and neogeo.zip. If it contains neo-epo.bin or neo-po.bin plus 000-lo.lo, Geolith can also prepare AES mode without a separate aes.zip. An imported aes.zip is still accepted.");
         } else if (gameCount == 0) {
             addInfoCard(romList, "No games imported yet",
                     "BIOS ZIP imported. Inspect its contents before launching: Geolith requires specific system and region BIOS members.");
@@ -883,6 +883,12 @@ public final class MainActivity extends Activity {
                     for (String requiredName : required) {
                         report.append("\n").append(entries.containsKey(requiredName) ? "Present: " : "Missing: ")
                                 .append(requiredName);
+                    }
+                    report.append("\n\nAES BIOS members usable from this same archive:");
+                    String[] aesMembers = { "neo-epo.bin", "neo-po.bin", "000-lo.lo" };
+                    for (String member : aesMembers) {
+                        report.append("\n").append(entries.containsKey(member) ? "Present: " : "Missing: ")
+                                .append(member);
                     }
                 }
                 report.append("\n\nZIP members (").append(entries.size()).append("):");
@@ -993,7 +999,7 @@ public final class MainActivity extends Activity {
     private void showSystemTypePicker(File neoFile) {
         String[] systems = {
                 "Arcade (MVS) — uses neogeo.zip; recommended for many hacks",
-                "Console (AES) — uses aes.zip; Station.ini mode"
+                "Console (AES) — uses aes.zip or AES BIOS files inside neogeo.zip"
         };
         int defaultChoice = new File(getRomDirectory(), "neogeo.zip").isFile() ? 0 : 1;
         new AlertDialog.Builder(this)
@@ -1009,12 +1015,15 @@ public final class MainActivity extends Activity {
     private void launchGeolithGame(File neoFile, String systemType) {
         try {
             File saveDirectory = getSaveDirectory();
+            String region = prepareGeolithSystemDirectory(systemType);
+            File biosDirectory = new File(getFilesDir(), "geolith-system");
+
             Intent intent = new Intent(this, GeolithActivity.class);
             intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, neoFile.getAbsolutePath());
-            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY, getRomDirectory().getAbsolutePath());
+            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY, biosDirectory.getAbsolutePath());
             intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY, saveDirectory.getAbsolutePath());
             intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, systemType);
-            intent.putExtra(GeolithActivity.EXTRA_REGION, "eu");
+            intent.putExtra(GeolithActivity.EXTRA_REGION, region);
             startActivity(intent);
         } catch (IOException exception) {
             new AlertDialog.Builder(this)
@@ -1023,6 +1032,143 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("OK", null)
                     .show();
         }
+    }
+
+    /**
+     * Stages BIOS archives under the exact names expected by Geolith.
+     * If aes.zip is absent, a minimal AES archive is derived from the AES BIOS
+     * members already present in neogeo.zip. The source ZIP remains untouched.
+     *
+     * @return the BIOS region selected for the staged archive.
+     */
+    private String prepareGeolithSystemDirectory(String systemType) throws IOException {
+        File sourceDirectory = getRomDirectory();
+        File biosDirectory = new File(getFilesDir(), "geolith-system");
+        if (!biosDirectory.isDirectory() && !biosDirectory.mkdirs()) {
+            throw new IOException("Could not create Geolith's BIOS staging directory.");
+        }
+
+        File sourceMvs = new File(sourceDirectory, "neogeo.zip");
+        File stagedMvs = new File(biosDirectory, "neogeo.zip");
+        if (sourceMvs.isFile()) {
+            copyFileAtomically(sourceMvs, stagedMvs);
+        } else {
+            stagedMvs.delete();
+            if ("mvs".equalsIgnoreCase(systemType)) {
+                throw new IOException("MVS mode requires neogeo.zip. Import it in the ROM library first.");
+            }
+        }
+
+        File sourceAes = new File(sourceDirectory, "aes.zip");
+        File stagedAes = new File(biosDirectory, "aes.zip");
+        if (sourceAes.isFile()) {
+            copyFileAtomically(sourceAes, stagedAes);
+            return getAesRegionFromArchive(stagedAes);
+        }
+
+        if ("aes".equalsIgnoreCase(systemType)) {
+            if (!sourceMvs.isFile()) {
+                throw new IOException("AES mode requires aes.zip, or neogeo.zip containing neo-po.bin / neo-epo.bin and 000-lo.lo.");
+            }
+            return createAesArchiveFromMvs(sourceMvs, stagedAes);
+        }
+
+        stagedAes.delete();
+        return "eu";
+    }
+
+    private void copyFileAtomically(File source, File destination) throws IOException {
+        File temporary = new File(destination.getParentFile(), destination.getName() + ".tmp");
+        try (InputStream input = new FileInputStream(source);
+             OutputStream output = new FileOutputStream(temporary, false)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+        } catch (IOException exception) {
+            temporary.delete();
+            throw exception;
+        }
+        Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private String getAesRegionFromArchive(File archive) throws IOException {
+        boolean hasEuBios = false;
+        boolean hasJapanBios = false;
+        boolean hasZoomRom = false;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(archive)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                String name = entry.getName().toLowerCase(Locale.ROOT);
+                if (name.equals("neo-epo.bin")) hasEuBios = true;
+                else if (name.equals("neo-po.bin")) hasJapanBios = true;
+                else if (name.equals("000-lo.lo")) hasZoomRom = true;
+            }
+        } catch (IOException exception) {
+            throw new IOException("Could not read AES BIOS archive: " + archive.getName(), exception);
+        }
+
+        if (!hasZoomRom) {
+            throw new IOException(archive.getName() + " is missing required member 000-lo.lo.");
+        }
+        if (hasEuBios) return "eu";
+        if (hasJapanBios) return "jp";
+        throw new IOException(archive.getName()
+                + " must contain neo-epo.bin (Europe/export) or neo-po.bin (Japan).");
+    }
+
+    private String createAesArchiveFromMvs(File mvsArchive, File aesDestination)
+            throws IOException {
+        File temporary = new File(aesDestination.getParentFile(), aesDestination.getName() + ".tmp");
+        String[] members = { "neo-epo.bin", "neo-po.bin", "000-lo.lo" };
+        java.util.HashMap<String, java.util.zip.ZipEntry> found = new java.util.HashMap<>();
+
+        try (java.util.zip.ZipFile source = new java.util.zip.ZipFile(mvsArchive)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = source.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                if (!entry.isDirectory()) {
+                    found.putIfAbsent(entry.getName().toLowerCase(Locale.ROOT), entry);
+                }
+            }
+
+            if (!found.containsKey("000-lo.lo")) {
+                throw new IOException("neogeo.zip does not contain 000-lo.lo, so it cannot provide the AES BIOS.");
+            }
+            if (!found.containsKey("neo-epo.bin") && !found.containsKey("neo-po.bin")) {
+                throw new IOException("neogeo.zip does not contain neo-epo.bin or neo-po.bin, so it cannot provide the AES BIOS.");
+            }
+
+            try (java.util.zip.ZipOutputStream output =
+                         new java.util.zip.ZipOutputStream(new FileOutputStream(temporary, false))) {
+                for (String member : members) {
+                    java.util.zip.ZipEntry sourceEntry = found.get(member);
+                    if (sourceEntry == null) continue;
+
+                    output.putNextEntry(new java.util.zip.ZipEntry(member));
+                    try (InputStream input = source.getInputStream(sourceEntry)) {
+                        byte[] buffer = new byte[32 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, count);
+                        }
+                    }
+                    output.closeEntry();
+                }
+            }
+        } catch (IOException exception) {
+            temporary.delete();
+            throw new IOException("Could not prepare AES BIOS from neogeo.zip: "
+                    + exception.getMessage(), exception);
+        }
+
+        Files.move(temporary.toPath(), aesDestination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING);
+        return getAesRegionFromArchive(aesDestination);
     }
 
     private File getSaveDirectory() throws IOException {

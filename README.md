@@ -26,7 +26,7 @@ Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original Z
 ## Import and play
 
 1. Import a supported game ZIP. The filename without .zip identifies the Lithogen recipe, for example mslug.zip or kof2002.zip.
-2. Import the required system BIOS archive: neogeo.zip for MVS or aes.zip for AES.
+2. Import neogeo.zip for MVS. AES can use a separate aes.zip, or Geolith can build a private minimal AES archive from neo-epo.bin / neo-po.bin and 000-lo.lo when those members are already inside neogeo.zip.
 3. Tap Convert & Play.
 4. Conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode.
 5. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
@@ -41,8 +41,8 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 ## BIOS
 
 - MVS mode uses neogeo.zip. The Europe path requires sp-s2.sp1, 000-lo.lo, sfix.sfix and sm1.sm1.
-- AES mode uses aes.zip.
-- The BIOS inspector lists archive members and checks required MVS filenames.
+- AES mode uses aes.zip. When it is absent, the app can create a private aes.zip from the AES BIOS members inside neogeo.zip: neo-epo.bin (Europe/export) or neo-po.bin (Japan), plus 000-lo.lo. The original neogeo.zip remains unchanged.
+- The BIOS inspector lists archive members, checks required MVS filenames and shows whether neogeo.zip also contains the members needed to derive an AES BIOS archive.
 - A small set of alternate BIOS names is accepted only when an explicit CRC32 fingerprint matches. Original ZIP contents are never changed.
 
 ## Device verification
