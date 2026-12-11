@@ -2,6 +2,11 @@ name: Geolith signed release APK (ARM64)
 # Manual release build. Add the four existing signing secrets to this repository first.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/geolith-signed-release.yml"
   workflow_dispatch:
 
 permissions:
