@@ -490,6 +490,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void requestPlayLast() {
+        if (stateOperationPending) {
+            showStatus("Finish the save-state operation before starting Replay playback.");
+            return;
+        }
         ReplayRecording replay = lastReplay;
         if (replay == null) {
             showStatus("No saved Replay is available in this session yet.");
