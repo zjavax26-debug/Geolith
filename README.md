@@ -19,7 +19,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 | Lithogen | Builds supported Neo Geo ZIP sets into .NEO cartridge images |
 | Android app | ROM/BIOS library, conversion, MVS/AES selection, BIOS inspection, touch controls and Replay/TAS library |
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
-| Replay/input layer | Native P1/P2 joypad snapshots are applied at each emulated-frame boundary; persistent Replay capture/playback is the next step |
+| Replay/input layer | Captures and replays both players at the native frame boundary; .ngreplay files contain compressed initial states, delta-encoded inputs and integrity checks |
 
 Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored in the in-app Converted ROM Library. You can open any saved image directly in Geolith, import an existing .NEO file, or export a copy to a location you choose.
 
@@ -44,6 +44,16 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 - AES mode uses aes.zip. When it is absent, the app can create a private aes.zip from the AES BIOS members inside neogeo.zip: neo-epo.bin (Europe/export) or neo-po.bin (Japan), plus 000-lo.lo. The original neogeo.zip remains unchanged.
 - The BIOS inspector lists archive members, checks required MVS filenames and shows whether neogeo.zip also contains the members needed to derive an AES BIOS archive.
 - A small set of alternate BIOS names is accepted only when an explicit CRC32 fingerprint matches. Original ZIP contents are never changed.
+
+## Replay
+
+- Press **REC** during gameplay to capture a core save-state checkpoint, then record P1/P2 logical button snapshots for each emulated frame.
+- Press **STOP** to write a compact `.ngreplay` file to the local Replay Library.
+- The Replay Library supports import, export, delete and playback. Playback requires the exact same `.NEO` image, Geolith core version, BIOS system and region.
+- The file stores input changes rather than audio/video. Playback regenerates audiovisual output by running the emulation core.
+- The initial serialized state is compressed and included so a replay can begin from the precise point where recording started.
+
+The first implementation supports full-length linear Replay. Seeking, pause/step controls, standalone state slots, player takeover and TAS branching remain future work.
 
 ## Device verification
 

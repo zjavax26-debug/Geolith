@@ -524,7 +524,7 @@ Java_com_geolith_app_emu_GeolithNative_nativeUnserializeState(
     g_input_masks[0] = 0;
     g_input_masks[1] = 0;
     reset_audio_queue();
-    g_last_error[0] = '\\0';
+    g_last_error[0] = '\0';
     return JNI_TRUE;
 }
 

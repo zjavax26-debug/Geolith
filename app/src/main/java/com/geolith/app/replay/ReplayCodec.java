@@ -182,8 +182,9 @@ public final class ReplayCodec {
             byte[] initialState = decompress(compressedState, ReplayRecording.MAX_STATE_BYTES);
 
             int eventCount = in.readInt();
-            if (eventCount < 1 || eventCount > ReplayRecording.MAX_EVENTS) {
-                throw new IOException("Replay input-event count is invalid.");
+            if (eventCount < 1 || eventCount > ReplayRecording.MAX_EVENTS
+                    || eventCount > in.available() / 5) {
+                throw new IOException("Replay input-event count is invalid or truncated.");
             }
             java.util.ArrayList<ReplayRecording.InputEvent> events =
                     new java.util.ArrayList<>(eventCount);

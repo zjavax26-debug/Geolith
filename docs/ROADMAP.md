@@ -23,14 +23,15 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [x] Retain .ngcombo.json as a legacy import format; stop treating isolated combos as the main feature.
 - [x] Add independent P1/P2 joypad snapshots to the native runtime and apply them immediately before each retro_run() call.
 - [x] Return a zero-based emulated-frame index from each native frame call.
-- [ ] Connect persistent input capture/playback to the native frame boundary and verify deterministic round trips.
-- [ ] Define and implement the versioned .ngreplay format with ROM SHA-256, core version, BIOS mode/region, frame rate and two-player inputs.
-- [ ] Add Replay Library import/export, validation, seek, pause and deterministic playback.
-- [ ] Verify long replays across MVS/AES, BIOS regions and supported ROM variants.
+- [x] Connect persistent input capture/playback to the native frame boundary using both logical player masks.
+- [x] Define the versioned binary .ngreplay format with ROM SHA-256, core version, BIOS mode/region, frame rate, compressed initial state, delta-encoded P1/P2 inputs and integrity digest.
+- [x] Add local Replay Library import/export, delete, metadata validation and linear playback.
+- [x] Expose Geolith serialization/deserialization through JNI for Replay start checkpoints.
+- [ ] Verify deterministic round trips and long replays on-device across MVS/AES, BIOS regions and supported ROM variants.
 
 ## Phase 4 — Save states and TAS
-- [ ] Expose retro_serialize_size(), retro_serialize() and retro_unserialize() through JNI.
-- [ ] Wrap native state bytes in a versioned state file with ROM/core/BIOS identity and checksums.
+- [x] Expose retro_serialize_size(), retro_serialize() and retro_unserialize() through JNI for Replay checkpoints.
+- [ ] Add standalone state-slot files with ROM/core/BIOS identity and checksums (Replay currently embeds a compressed initial state in its own verified container).
 - [ ] Add pause and exact single-frame advance, plus state slots/bookmarks.
 - [ ] Add replay takeover: hand control to P1 or P2 at a chosen frame while preserving the other player's recorded input.
 - [ ] Save a takeover as a separate branch replay with a self-contained starting state; never overwrite the source replay.

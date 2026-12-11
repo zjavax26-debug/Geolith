@@ -78,6 +78,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private volatile boolean recordStartRequested;
     private volatile boolean recordStopRequested;
     private volatile boolean playLastRequested;
+    private volatile boolean audioFlushRequested;
     private volatile ReplayPlaybackCursor playbackCursor;
     private volatile ReplayRecording lastReplay;
     private ReplayRecording.Metadata replayMetadata;
@@ -380,6 +381,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             throw new IOException(reason == null || reason.isEmpty()
                     ? "Geolith could not restore the Replay start state." : reason);
         }
+        audioFlushRequested = true;
         lastReplay = replay;
         playbackCursor = new ReplayPlaybackCursor(replay);
         inputState.releaseAll();
@@ -746,6 +748,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             short[] samples = new short[4096];
             while (running) {
+                if (audioFlushRequested) {
+                    audioFlushRequested = false;
+                    try {
+                        track.pause();
+                        track.flush();
+                        track.play();
+                    } catch (IllegalStateException ignored) {
+                    }
+                }
                 int count = GeolithNative.readAudio(samples);
                 if (count > 0) {
                     track.write(samples, 0, count);
