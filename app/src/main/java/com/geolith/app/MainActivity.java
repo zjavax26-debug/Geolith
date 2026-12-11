@@ -210,38 +210,15 @@ public final class MainActivity extends Activity {
         refreshComboLibrary();
     }
 
-    private static final class ReplayLibraryItem {
-        final File file;
-        final ReplayRecording replay;
-        final String error;
-
-        ReplayLibraryItem(File file, ReplayRecording replay, String error) {
-            this.file = file;
-            this.replay = replay;
-            this.error = error;
-        }
-    }
-
     private void refreshReplayLibrary() {
         if (replayList == null || replayLibraryStatus == null) return;
 
         replayLibraryStatus.setText("Loading Replay Library…");
         Thread worker = new Thread(() -> {
-            List<ReplayLibraryItem> items = new java.util.ArrayList<>();
+            List<File> files = null;
             String error = null;
             try {
-                List<File> files = new ReplayStore(getApplicationContext()).list();
-                for (File file : files) {
-                    try {
-                        items.add(new ReplayLibraryItem(file, ReplayCodec.read(file), null));
-                    } catch (Exception exception) {
-                        String itemError = exception.getMessage();
-                        if (itemError == null || itemError.trim().isEmpty()) {
-                            itemError = exception.getClass().getSimpleName();
-                        }
-                        items.add(new ReplayLibraryItem(file, null, itemError));
-                    }
-                }
+                files = new ReplayStore(getApplicationContext()).list();
             } catch (Exception exception) {
                 error = exception.getMessage();
                 if (error == null || error.trim().isEmpty()) {
@@ -249,7 +226,7 @@ public final class MainActivity extends Activity {
                 }
             }
 
-            final List<ReplayLibraryItem> loadedItems = items;
+            final List<File> loadedFiles = files;
             final String loadError = error;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -259,63 +236,72 @@ public final class MainActivity extends Activity {
                     addInfoCard(replayList, "Could not load Replays", loadError);
                     return;
                 }
-                replayLibraryStatus.setText(loadedItems.size() + " Replay file(s)");
-                if (loadedItems.isEmpty()) {
+                int count = loadedFiles == null ? 0 : loadedFiles.size();
+                replayLibraryStatus.setText(count + " Replay file(s)");
+                if (count == 0) {
                     addInfoCard(replayList, "No Replays yet",
                             "Start a game, press REC, play, then press STOP. The completed .ngreplay file will appear here.");
                     return;
                 }
-                for (ReplayLibraryItem item : loadedItems) addReplayRow(item);
+                for (File file : loadedFiles) addReplayRow(file);
             });
         }, "Geolith-replay-library");
         worker.start();
     }
 
-    private void addReplayRow(ReplayLibraryItem item) {
+    private void addReplayRow(File file) {
         LinearLayout card = createCard();
-        if (item.replay == null) {
-            TextView invalid = new TextView(this);
-            invalid.setText(item.file.getName() + " • Invalid Replay: " + item.error);
-            invalid.setTextColor(0xffffa08a);
-            invalid.setTextSize(12);
-            card.addView(invalid);
-            addCardTo(replayList, card);
-            return;
-        }
-
-        ReplayRecording replay = item.replay;
-        ReplayRecording.Metadata metadata = replay.getMetadata();
 
         TextView title = new TextView(this);
-        title.setText(metadata.getGameId().toUpperCase(Locale.ROOT)
-                + " • " + item.file.getName());
+        title.setText(file.getName());
         title.setTextColor(primaryText);
         title.setTextSize(14);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         card.addView(title);
 
         TextView details = new TextView(this);
-        details.setText(metadata.getSystemType().toUpperCase(Locale.ROOT)
-                + " / " + metadata.getRegion().toUpperCase(Locale.ROOT)
-                + " • " + replay.getFrameCount() + " frames"
-                + " • " + String.format(Locale.US, "%.1f s", replay.getDurationSeconds())
-                + " • " + replay.getEvents().size() + " input changes");
+        details.setText(String.format(Locale.US, "%.1f KB • Tap to validate and view Replay details",
+                file.length() / 1024.0));
         details.setTextColor(secondaryText);
         details.setTextSize(12);
         details.setPadding(0, dp(5), 0, 0);
         card.addView(details);
 
-        TextView size = new TextView(this);
-        size.setText(String.format(Locale.US, "%.1f KB", item.file.length() / 1024.0));
-        size.setTextColor(secondaryText);
-        size.setTextSize(11);
-        size.setPadding(0, dp(3), 0, 0);
-        card.addView(size);
-
         card.setClickable(true);
         card.setFocusable(true);
-        card.setOnClickListener(view -> showReplayDetails(item.file, replay));
+        card.setOnClickListener(view -> loadReplayDetails(file));
         addCardTo(replayList, card);
+    }
+
+    private void loadReplayDetails(File file) {
+        Toast.makeText(this, "Validating Replay…", Toast.LENGTH_SHORT).show();
+        Thread worker = new Thread(() -> {
+            ReplayRecording replay = null;
+            String error = null;
+            try {
+                replay = ReplayCodec.read(file);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final ReplayRecording loadedReplay = replay;
+            final String loadError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (loadError != null) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Invalid Replay")
+                            .setMessage(loadError)
+                            .setPositiveButton("OK", null)
+                            .show();
+                } else {
+                    showReplayDetails(file, loadedReplay);
+                }
+            });
+        }, "Geolith-replay-details");
+        worker.start();
     }
 
     private void showReplayDetails(File file, ReplayRecording replay) {
