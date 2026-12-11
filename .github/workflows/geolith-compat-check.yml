@@ -53,14 +53,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
-      - name: Compile the integrated Geolith JNI modules
-        run: gradle --no-daemon externalNativeBuildDebug
-      - name: Assemble debug APK and run unit tests
-        run: gradle --no-daemon assembleDebug testDebugUnitTest
-      - name: Upload ARM64 debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Geolith-Debug-ARM64
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
+      - name: Verify Geolith JNI exports use the current application package
+        run: |
+          if grep -R -n "Java_com_neoragex_app_emu_GeolithNative_" app/src/main/cpp; then
+            echo "Legacy JNI exports found."
+            exit 1
+          fi
+          grep -q "Java_com_geolith_app_emu_GeolithNative_nativeStartGame" app/src/main/cpp/geolith_runtime.c
+          grep -q "Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo" app/src/main/cpp/geolith_jni.c
+      - name: Compile the integrated Geolith JNI modules (Release)
+        run: gradle --no-daemon externalNativeBuildRelease
+      - name: Run JVM unit tests (Release variant)
+        run: gradle --no-daemon testReleaseUnitTest

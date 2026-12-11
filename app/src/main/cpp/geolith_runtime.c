@@ -9,7 +9,7 @@
 
 #include "libretro.h"
 
-#define LOG_TAG "NeoRAGExGeolith"
+#define LOG_TAG "Geolith"
 #define FRAME_MAX_WIDTH 320
 #define FRAME_MAX_HEIGHT 256
 #define AUDIO_RING_FRAMES 8192
@@ -209,7 +209,7 @@ static void release_runtime_paths(void) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeStartGame(
+Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
         JNIEnv *env, jclass clazz, jstring neo_path, jstring system_dir,
         jstring save_dir, jstring system_type, jstring region) {
     (void)clazz;
@@ -316,7 +316,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeStartGame(
 }
 
 JNIEXPORT void JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeRunFrame(
+Java_com_geolith_app_emu_GeolithNative_nativeRunFrame(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -324,7 +324,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeRunFrame(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeReadVideo(
+Java_com_geolith_app_emu_GeolithNative_nativeReadVideo(
         JNIEnv *env, jclass clazz, jintArray pixels) {
     (void)clazz;
     if (!pixels) return 0;
@@ -349,7 +349,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeReadVideo(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeGetVideoWidth(
+Java_com_geolith_app_emu_GeolithNative_nativeGetVideoWidth(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -357,7 +357,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeGetVideoWidth(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeGetVideoHeight(
+Java_com_geolith_app_emu_GeolithNative_nativeGetVideoHeight(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -365,7 +365,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeGetVideoHeight(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeReadAudio(
+Java_com_geolith_app_emu_GeolithNative_nativeReadAudio(
         JNIEnv *env, jclass clazz, jshortArray output) {
     (void)clazz;
     if (!output) return 0;
@@ -388,7 +388,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeReadAudio(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeGetAudioSampleRate(
+Java_com_geolith_app_emu_GeolithNative_nativeGetAudioSampleRate(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -400,7 +400,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeGetAudioSampleRate(
 }
 
 JNIEXPORT jfloat JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeGetFrameRate(
+Java_com_geolith_app_emu_GeolithNative_nativeGetFrameRate(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -412,7 +412,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeGetFrameRate(
 }
 
 JNIEXPORT void JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeSetInputMask(
+Java_com_geolith_app_emu_GeolithNative_nativeSetInputMask(
         JNIEnv *env, jclass clazz, jint mask) {
     (void)env;
     (void)clazz;
@@ -420,7 +420,7 @@ Java_com_neoragex_app_emu_GeolithNative_nativeSetInputMask(
 }
 
 JNIEXPORT void JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeReset(
+Java_com_geolith_app_emu_GeolithNative_nativeReset(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
@@ -428,14 +428,14 @@ Java_com_neoragex_app_emu_GeolithNative_nativeReset(
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeGetLastError(
+Java_com_geolith_app_emu_GeolithNative_nativeGetLastError(
         JNIEnv *env, jclass clazz) {
     (void)clazz;
     return (*env)->NewStringUTF(env, g_last_error[0] ? g_last_error : "");
 }
 
 JNIEXPORT void JNICALL
-Java_com_neoragex_app_emu_GeolithNative_nativeStopGame(
+Java_com_geolith_app_emu_GeolithNative_nativeStopGame(
         JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;

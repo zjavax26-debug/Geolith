@@ -21,7 +21,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
 | Combo layer | Stores frame-indexed button snapshots in the portable combo format |
 
-Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored separately in app-private storage.
+Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored in the in-app Converted ROM Library. You can open any saved image directly in Geolith, import an existing .NEO file, or export a copy to a location you choose.
 
 ## Import and play
 
@@ -30,7 +30,7 @@ Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original Z
 3. Tap Convert & Play.
 4. Conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode.
 5. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
-6. Choose MVS or AES after conversion succeeds.
+6. Choose MVS or AES after conversion succeeds. The resulting .NEO image remains in the Converted ROM Library, even when you cancel the launch dialog; open it later from that library.
 
 The compatibility retry allows some legacy ROM variants to open even when their bytes differ from the reference dump. This can result in incorrect graphics or other differences; it is not a guarantee of full compatibility. Standard reference-matching sets continue to use the strict conversion path.
 
@@ -55,11 +55,11 @@ Clone the repository with its pinned source submodules:
 
     git clone --recurse-submodules https://github.com/zjavax26-debug/Geolith.git
     cd Geolith
-    gradle assembleDebug
+    gradle assembleRelease
 
 The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only.
 
-GitHub Actions runs native checks, Android unit tests and a debug APK build. The manual signed-release workflow requires these repository Actions secrets:
+GitHub Actions runs native Release checks and JVM unit tests without generating Debug APKs. A signed ARM64 Release APK is built automatically when application files change on main (or can be started manually). The release workflow requires these repository Actions secrets:
 
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_KEYSTORE_PASSWORD

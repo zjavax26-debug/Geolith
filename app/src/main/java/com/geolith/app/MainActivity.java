@@ -28,6 +28,7 @@ import com.geolith.app.emu.GeolithActivity;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +45,8 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_ROM = 1001;
     private static final int REQUEST_IMPORT_COMBO = 1002;
     private static final int REQUEST_EXPORT_COMBO = 1003;
+    private static final int REQUEST_IMPORT_NEO = 1004;
+    private static final int REQUEST_EXPORT_NEO = 1005;
     private static final int MAX_COMBO_FILE_BYTES = 8 * 1024 * 1024;
 
     private final int backgroundColor = Color.rgb(17, 21, 29);
@@ -55,6 +58,9 @@ public final class MainActivity extends Activity {
     private LinearLayout romList;
     private TextView libraryStatus;
     private Button importButton;
+    private LinearLayout neoList;
+    private Button importNeoButton;
+    private File pendingNeoExportFile;
 
     private LinearLayout comboList;
     private TextView comboLibraryStatus;
@@ -108,6 +114,23 @@ public final class MainActivity extends Activity {
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
         content.addView(romList);
+
+        addSectionTitle(content, "Converted ROM Library (.NEO)");
+        TextView neoInstructions = new TextView(this);
+        neoInstructions.setText(
+                "Converted cartridge images are stored here. Import an existing .NEO image or open a converted image directly.");
+        neoInstructions.setTextColor(secondaryText);
+        neoInstructions.setTextSize(13);
+        neoInstructions.setPadding(0, 0, 0, dp(10));
+        content.addView(neoInstructions);
+
+        importNeoButton = createButton("Import .NEO image", false);
+        importNeoButton.setOnClickListener(view -> openNeoPicker());
+        addButtonTo(content, importNeoButton);
+
+        neoList = new LinearLayout(this);
+        neoList.setOrientation(LinearLayout.VERTICAL);
+        content.addView(neoList);
 
         addSectionTitle(content, "Combo Recorder");
         addInfoCard(content,
@@ -626,6 +649,22 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        if (requestCode == REQUEST_IMPORT_NEO) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importNeoFile(data.getData());
+            }
+            return;
+        }
+
+        if (requestCode == REQUEST_EXPORT_NEO) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                writeNeoExport(data.getData());
+            } else {
+                pendingNeoExportFile = null;
+            }
+            return;
+        }
+
         if (requestCode != REQUEST_IMPORT_ROM || resultCode != RESULT_OK
                 || data == null || data.getData() == null) {
             return;
@@ -783,6 +822,7 @@ public final class MainActivity extends Activity {
             addInfoCard(romList, "No games imported yet",
                     "BIOS ZIP imported. Inspect its contents before launching: Geolith requires specific system and region BIOS members.");
         }
+        refreshNeoLibrary();
     }
 
     private void addRomRow(File archive, boolean bios) {
@@ -909,9 +949,9 @@ public final class MainActivity extends Activity {
                             setId);
                     converted = result != null && result.startsWith("OK:");
                     if (converted) {
-                        message = "The ROM is ready to launch.\nOutput: "
-                                + output.getAbsolutePath()
-                                + "\nThe source ZIP was not modified.";
+                        message = "The cartridge image was converted and saved in the Converted ROM Library.\n"
+                                + "Image: " + output.getName()
+                                + "\nThe source ZIP was not modified. You can open or export this .NEO image later.";
                     } else {
                         if (output.exists()) output.delete();
                         message = result == null
@@ -930,8 +970,9 @@ public final class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 convertButton.setEnabled(true);
                 libraryStatus.setText(success
-                        ? "Ready to play: " + setId
+                        ? "Converted and saved: " + setId + ".neo"
                         : "Could not open: " + setId);
+                if (success) refreshNeoLibrary();
                 new AlertDialog.Builder(this)
                         .setTitle(success ? "ROM ready" : "Could not open ROM")
                         .setMessage(resultMessage)
@@ -998,6 +1039,204 @@ public final class MainActivity extends Activity {
             throw new IOException("Could not create the converted ROM directory.");
         }
         return directory;
+    }
+
+    private void openNeoPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/octet-stream",
+                "application/x-neo",
+                "application/neo"
+        });
+        startActivityForResult(intent, REQUEST_IMPORT_NEO);
+    }
+
+    private void importNeoFile(Uri uri) {
+        String displayName = queryDisplayName(uri);
+        if (displayName == null) {
+            Toast.makeText(this, "Could not read the selected .NEO file name.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String fileName = displayName.replace('\\\\', '/');
+        fileName = fileName.substring(fileName.lastIndexOf('/') + 1).trim();
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".neo")) {
+            Toast.makeText(this, "Choose a Geolith .NEO cartridge image.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        fileName = fileName.replaceAll("[^A-Za-z0-9._ -]", "_");
+        if (fileName.isEmpty() || fileName.equalsIgnoreCase(".neo")) {
+            Toast.makeText(this, "The selected .NEO file name is invalid.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        File target = new File(getConvertedDirectory(), fileName);
+        if (target.exists()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Replace cartridge image?")
+                    .setMessage(fileName + " already exists in the Converted ROM Library. Replace it?")
+                    .setPositiveButton("Replace", (dialog, which) -> copyNeoImage(uri, target))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } else {
+            copyNeoImage(uri, target);
+        }
+    }
+
+    private void copyNeoImage(Uri uri, File target) {
+        if (importNeoButton != null) importNeoButton.setEnabled(false);
+        libraryStatus.setText("Importing " + target.getName() + "…");
+
+        Thread worker = new Thread(() -> {
+            File temporary = new File(target.getParentFile(), target.getName() + ".importing");
+            boolean success = false;
+            String message;
+            try (InputStream input = getContentResolver().openInputStream(uri);
+                 FileOutputStream output = new FileOutputStream(temporary, false)) {
+                if (input == null) {
+                    throw new IOException("The selected file could not be opened.");
+                }
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+                if (temporary.length() == 0) {
+                    throw new IOException("The selected .NEO file is empty.");
+                }
+                Files.move(temporary.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+                success = true;
+                message = "Imported " + target.getName() + ".";
+            } catch (Exception exception) {
+                temporary.delete();
+                message = "Import failed: " + exception.getMessage();
+            }
+
+            final boolean imported = success;
+            final String resultMessage = message;
+            runOnUiThread(() -> {
+                if (importNeoButton != null) importNeoButton.setEnabled(true);
+                libraryStatus.setText(resultMessage);
+                Toast.makeText(this, resultMessage, Toast.LENGTH_LONG).show();
+                if (imported) refreshNeoLibrary();
+            });
+        }, "Geolith-NEO-import");
+        worker.start();
+    }
+
+    private void refreshNeoLibrary() {
+        if (neoList == null) return;
+        neoList.removeAllViews();
+
+        File[] images = getConvertedDirectory().listFiles((directory, name) ->
+                name.toLowerCase(Locale.ROOT).endsWith(".neo"));
+        if (images == null) images = new File[0];
+        Arrays.sort(images, Comparator.comparing(
+                File::getName, String.CASE_INSENSITIVE_ORDER));
+
+        if (images.length == 0) {
+            addInfoCard(neoList, "No .NEO images yet",
+                    "Images created from converted ZIP archives and imported .NEO files will appear here.");
+            return;
+        }
+        for (File image : images) {
+            addNeoRow(image);
+        }
+    }
+
+    private void addNeoRow(File image) {
+        LinearLayout card = createCard();
+
+        TextView title = new TextView(this);
+        title.setText(image.getName());
+        title.setTextColor(primaryText);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        card.addView(title);
+
+        TextView details = new TextView(this);
+        details.setText(String.format(Locale.US, "%.2f MB • Geolith cartridge image",
+                image.length() / (1024.0 * 1024.0)));
+        details.setTextColor(secondaryText);
+        details.setTextSize(12);
+        details.setPadding(0, dp(5), 0, dp(7));
+        card.addView(details);
+
+        Button openButton = createButton("Open in Geolith", true);
+        openButton.setOnClickListener(view -> showSystemTypePicker(image));
+        addButtonTo(card, openButton);
+
+        Button saveButton = createButton("Save .NEO copy", false);
+        saveButton.setOnClickListener(view -> beginNeoExport(image));
+        addButtonTo(card, saveButton);
+
+        addCardTo(neoList, card);
+    }
+
+    private void beginNeoExport(File image) {
+        if (!image.isFile()) {
+            Toast.makeText(this, "The .NEO image is no longer available.",
+                    Toast.LENGTH_LONG).show();
+            refreshNeoLibrary();
+            return;
+        }
+        pendingNeoExportFile = image;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, image.getName());
+        startActivityForResult(intent, REQUEST_EXPORT_NEO);
+    }
+
+    private void writeNeoExport(Uri destination) {
+        File source = pendingNeoExportFile;
+        pendingNeoExportFile = null;
+        if (source == null || !source.isFile()) {
+            Toast.makeText(this, "The .NEO image is no longer available.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try (FileInputStream input = new FileInputStream(source);
+                 OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) {
+                    throw new IOException("The selected destination could not be opened.");
+                }
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+
+            final String exportError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (exportError == null) {
+                    Toast.makeText(this, "Saved .NEO image: " + source.getName(),
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Could not save .NEO image: " + exportError,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "Geolith-NEO-export");
+        worker.start();
     }
 
     private int dp(int value) {

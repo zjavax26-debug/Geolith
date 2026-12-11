@@ -19,7 +19,7 @@ Conversion uses a strict-first policy:
 2. If and only if the failure is a CRC mismatch, remove any partial output and retry with non-strict CRC handling.
 3. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
 
-The retry is quiet. It supports legacy variants whose bytes differ from the reference dump, but it can produce an image with incorrect graphics or other differences. It must not be described as lossless or fully compatible. The source ZIP remains read-only; the .NEO output is stored under app-private converted-neo/.
+The retry is quiet. It supports legacy variants whose bytes differ from the reference dump, but it can produce an image with incorrect graphics or other differences. It must not be described as lossless or fully compatible. The source ZIP remains read-only; the .NEO output is retained in the app-private Converted ROM Library, where it can be launched again or exported to user-selected storage. Imported .NEO images are stored in the same library and can be launched without reconversion.
 
 ### Geolith runtime
 
@@ -53,7 +53,7 @@ NeoGeoInputState, SharedComboController and ComboPlaybackCursor maintain logical
 - Native dependencies: pinned Geolith and Lithogen submodules.
 - JNI library: libgeolith_native.so.
 
-GitHub Actions compiles native libraries, assembles a debug APK and runs Java unit tests. The manual release workflow verifies the signed APK and requires the repository's signing secrets.
+GitHub Actions compiles the Release native libraries, runs Release-variant JVM unit tests without producing Debug APKs, and builds a signed ARM64 Release APK on application changes. The workflow also verifies the APK signature and packaged native libraries.
 
 ## Verification
 
