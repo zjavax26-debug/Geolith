@@ -22,4 +22,3 @@ Combo files are stored in the app-private combo library. Import and export use A
 
 The combo model is frame-indexed. Deterministic playback requires recording and replay to be connected to the emulator's completed-frame boundary. The shared Java controller maintains logical button snapshots; native integration remains a follow-on feature.
 
-The external macro overlay is separate from emulator-native playback. It uses per-app calibration and time-based Android gestures, so it is not a frame-accurate substitute for native replay.
