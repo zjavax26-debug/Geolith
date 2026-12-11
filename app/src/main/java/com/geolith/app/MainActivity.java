@@ -1061,7 +1061,7 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        String fileName = displayName.replace('\\\\', '/');
+        String fileName = displayName.replace('\\', '/');
         fileName = fileName.substring(fileName.lastIndexOf('/') + 1).trim();
         if (!fileName.toLowerCase(Locale.ROOT).endsWith(".neo")) {
             Toast.makeText(this, "Choose a Geolith .NEO cartridge image.",

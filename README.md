@@ -47,7 +47,7 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 
 ## Device verification
 
-Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The new Geolith application identity and silent CRC fallback still require a fresh APK build and regression test.
+Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The native JNI entry points now match the Geolith application package; verify MVS and AES launch again on-device after installing the latest signed APK.
 
 ## Build
 
@@ -57,7 +57,7 @@ Clone the repository with its pinned source submodules:
     cd Geolith
     gradle assembleRelease
 
-The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only.
+The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only. Local Release builds require the same four signing environment variables; GitHub Actions restores the keystore from repository secrets.
 
 GitHub Actions runs native Release checks and JVM unit tests without generating Debug APKs. A signed ARM64 Release APK is built automatically when application files change on main (or can be started manually). The release workflow requires these repository Actions secrets:
 
