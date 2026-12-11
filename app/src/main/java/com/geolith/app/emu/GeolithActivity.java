@@ -300,7 +300,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             if (isFinishing() || isDestroyed()) return;
             if (replayRecordButton != null) replayRecordButton.setEnabled(!recording && !saving && !playing);
             if (replayStopButton != null) replayStopButton.setEnabled(recording);
-            if (replayPlayButton != null) replayPlayButton.setEnabled(lastReplay != null && !recording && !saving);
+            if (replayPlayButton != null) replayPlayButton.setEnabled(
+                    lastReplay != null && !recording && !saving && !playing);
         });
     }
 

@@ -210,15 +210,38 @@ public final class MainActivity extends Activity {
         refreshComboLibrary();
     }
 
+    private static final class ReplayLibraryItem {
+        final File file;
+        final ReplayRecording replay;
+        final String error;
+
+        ReplayLibraryItem(File file, ReplayRecording replay, String error) {
+            this.file = file;
+            this.replay = replay;
+            this.error = error;
+        }
+    }
+
     private void refreshReplayLibrary() {
         if (replayList == null || replayLibraryStatus == null) return;
 
         replayLibraryStatus.setText("Loading Replay Library…");
         Thread worker = new Thread(() -> {
-            List<File> files = null;
+            List<ReplayLibraryItem> items = new java.util.ArrayList<>();
             String error = null;
             try {
-                files = new ReplayStore(getApplicationContext()).list();
+                List<File> files = new ReplayStore(getApplicationContext()).list();
+                for (File file : files) {
+                    try {
+                        items.add(new ReplayLibraryItem(file, ReplayCodec.read(file), null));
+                    } catch (Exception exception) {
+                        String itemError = exception.getMessage();
+                        if (itemError == null || itemError.trim().isEmpty()) {
+                            itemError = exception.getClass().getSimpleName();
+                        }
+                        items.add(new ReplayLibraryItem(file, null, itemError));
+                    }
+                }
             } catch (Exception exception) {
                 error = exception.getMessage();
                 if (error == null || error.trim().isEmpty()) {
@@ -226,7 +249,7 @@ public final class MainActivity extends Activity {
                 }
             }
 
-            final List<File> loadedFiles = files;
+            final List<ReplayLibraryItem> loadedItems = items;
             final String loadError = error;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -236,61 +259,62 @@ public final class MainActivity extends Activity {
                     addInfoCard(replayList, "Could not load Replays", loadError);
                     return;
                 }
-                int count = loadedFiles == null ? 0 : loadedFiles.size();
-                replayLibraryStatus.setText(count + " Replay file(s)");
-                if (count == 0) {
+                replayLibraryStatus.setText(loadedItems.size() + " Replay file(s)");
+                if (loadedItems.isEmpty()) {
                     addInfoCard(replayList, "No Replays yet",
                             "Start a game, press REC, play, then press STOP. The completed .ngreplay file will appear here.");
                     return;
                 }
-                for (File file : loadedFiles) addReplayRow(file);
+                for (ReplayLibraryItem item : loadedItems) addReplayRow(item);
             });
         }, "Geolith-replay-library");
         worker.start();
     }
 
-    private void addReplayRow(File file) {
+    private void addReplayRow(ReplayLibraryItem item) {
         LinearLayout card = createCard();
-        try {
-            ReplayRecording replay = ReplayCodec.read(file);
-            ReplayRecording.Metadata metadata = replay.getMetadata();
-
-            TextView title = new TextView(this);
-            title.setText(metadata.getGameId().toUpperCase(Locale.ROOT)
-                    + " • " + file.getName());
-            title.setTextColor(primaryText);
-            title.setTextSize(14);
-            title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            card.addView(title);
-
-            TextView details = new TextView(this);
-            details.setText(metadata.getSystemType().toUpperCase(Locale.ROOT)
-                    + " / " + metadata.getRegion().toUpperCase(Locale.ROOT)
-                    + " • " + replay.getFrameCount() + " frames"
-                    + " • " + String.format(Locale.US, "%.1f s", replay.getDurationSeconds())
-                    + " • " + replay.getEvents().size() + " input changes");
-            details.setTextColor(secondaryText);
-            details.setTextSize(12);
-            details.setPadding(0, dp(5), 0, 0);
-            card.addView(details);
-
-            TextView size = new TextView(this);
-            size.setText(String.format(Locale.US, "%.1f KB", file.length() / 1024.0));
-            size.setTextColor(secondaryText);
-            size.setTextSize(11);
-            size.setPadding(0, dp(3), 0, 0);
-            card.addView(size);
-
-            card.setClickable(true);
-            card.setFocusable(true);
-            card.setOnClickListener(view -> showReplayDetails(file, replay));
-        } catch (Exception exception) {
+        if (item.replay == null) {
             TextView invalid = new TextView(this);
-            invalid.setText(file.getName() + " • Invalid Replay: " + exception.getMessage());
+            invalid.setText(item.file.getName() + " • Invalid Replay: " + item.error);
             invalid.setTextColor(0xffffa08a);
             invalid.setTextSize(12);
             card.addView(invalid);
+            addCardTo(replayList, card);
+            return;
         }
+
+        ReplayRecording replay = item.replay;
+        ReplayRecording.Metadata metadata = replay.getMetadata();
+
+        TextView title = new TextView(this);
+        title.setText(metadata.getGameId().toUpperCase(Locale.ROOT)
+                + " • " + item.file.getName());
+        title.setTextColor(primaryText);
+        title.setTextSize(14);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        card.addView(title);
+
+        TextView details = new TextView(this);
+        details.setText(metadata.getSystemType().toUpperCase(Locale.ROOT)
+                + " / " + metadata.getRegion().toUpperCase(Locale.ROOT)
+                + " • " + replay.getFrameCount() + " frames"
+                + " • " + String.format(Locale.US, "%.1f s", replay.getDurationSeconds())
+                + " • " + replay.getEvents().size() + " input changes");
+        details.setTextColor(secondaryText);
+        details.setTextSize(12);
+        details.setPadding(0, dp(5), 0, 0);
+        card.addView(details);
+
+        TextView size = new TextView(this);
+        size.setText(String.format(Locale.US, "%.1f KB", item.file.length() / 1024.0));
+        size.setTextColor(secondaryText);
+        size.setTextSize(11);
+        size.setPadding(0, dp(3), 0, 0);
+        card.addView(size);
+
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(view -> showReplayDetails(item.file, replay));
         addCardTo(replayList, card);
     }
 
@@ -307,32 +331,55 @@ public final class MainActivity extends Activity {
     }
 
     private void launchReplay(File replayFile, ReplayRecording replay) {
-        try {
-            ReplayRecording.Metadata metadata = replay.getMetadata();
-            File rom = findRomForReplay(metadata);
-            String preparedRegion = prepareGeolithSystemDirectory(metadata.getSystemType());
-            if (!preparedRegion.equalsIgnoreCase(metadata.getRegion())) {
-                throw new IOException("Replay requires BIOS region " + metadata.getRegion()
-                        + ", but the available BIOS resolves to " + preparedRegion + ".");
+        Toast.makeText(this, "Preparing Replay and checking its ROM/BIOS…",
+                Toast.LENGTH_SHORT).show();
+        Thread worker = new Thread(() -> {
+            File rom = null;
+            String preparedRegion = null;
+            String error = null;
+            try {
+                ReplayRecording.Metadata metadata = replay.getMetadata();
+                rom = findRomForReplay(metadata);
+                preparedRegion = prepareGeolithSystemDirectory(metadata.getSystemType());
+                if (!preparedRegion.equalsIgnoreCase(metadata.getRegion())) {
+                    throw new IOException("Replay requires BIOS region " + metadata.getRegion()
+                            + ", but the available BIOS resolves to " + preparedRegion + ".");
+                }
+                getSaveDirectory();
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
             }
 
-            Intent intent = new Intent(this, GeolithActivity.class);
-            intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, rom.getAbsolutePath());
-            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY,
-                    new File(getFilesDir(), "geolith-system").getAbsolutePath());
-            intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY,
-                    getSaveDirectory().getAbsolutePath());
-            intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, metadata.getSystemType());
-            intent.putExtra(GeolithActivity.EXTRA_REGION, metadata.getRegion());
-            intent.putExtra(GeolithActivity.EXTRA_REPLAY_PATH, replayFile.getAbsolutePath());
-            startActivity(intent);
-        } catch (Exception exception) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Could not play Replay")
-                    .setMessage(exception.getMessage())
-                    .setPositiveButton("OK", null)
-                    .show();
-        }
+            final File matchedRom = rom;
+            final String resolvedRegion = preparedRegion;
+            final String launchError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (launchError != null) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Could not play Replay")
+                            .setMessage(launchError)
+                            .setPositiveButton("OK", null)
+                            .show();
+                    return;
+                }
+                ReplayRecording.Metadata metadata = replay.getMetadata();
+                Intent intent = new Intent(this, GeolithActivity.class);
+                intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, matchedRom.getAbsolutePath());
+                intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY,
+                        new File(getFilesDir(), "geolith-system").getAbsolutePath());
+                intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY,
+                        new File(getFilesDir(), "geolith-saves").getAbsolutePath());
+                intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, metadata.getSystemType());
+                intent.putExtra(GeolithActivity.EXTRA_REGION, resolvedRegion);
+                intent.putExtra(GeolithActivity.EXTRA_REPLAY_PATH, replayFile.getAbsolutePath());
+                startActivity(intent);
+            });
+        }, "Geolith-replay-launch");
+        worker.start();
     }
 
     private File findRomForReplay(ReplayRecording.Metadata metadata) throws IOException {
