@@ -12,14 +12,23 @@ val releaseSigning = listOf(
     "ANDROID_KEY_PASSWORD"
 ).associateWith { System.getenv(it).orEmpty() }
 
-val releaseBuildRequested = gradle.startParameter.taskNames.any {
-    it.contains("release", ignoreCase = true)
+// Signing is required only when Gradle is asked to package/install a Release
+// artifact. Release native compilation and local JVM unit tests do not need the
+// private keystore and must remain runnable without signing secrets.
+val releaseArtifactRequested = gradle.startParameter.taskNames.any { requestedTask ->
+    val task = requestedTask.substringAfterLast(':')
+    task.equals("assembleRelease", ignoreCase = true) ||
+            task.equals("bundleRelease", ignoreCase = true) ||
+            task.equals("packageRelease", ignoreCase = true) ||
+            task.equals("installRelease", ignoreCase = true) ||
+            task.equals("assemble", ignoreCase = true) ||
+            task.equals("build", ignoreCase = true)
 }
-if (releaseBuildRequested) {
+if (releaseArtifactRequested) {
     val missing = releaseSigning.filterValues { it.isBlank() }.keys
     if (missing.isNotEmpty()) {
         throw GradleException(
-            "Cannot build a release APK. Missing signing environment variables: " +
+            "Cannot package a signed Release APK. Missing signing environment variables: " +
                 missing.joinToString()
         )
     }
