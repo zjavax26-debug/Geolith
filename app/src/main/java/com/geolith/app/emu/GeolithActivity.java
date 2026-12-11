@@ -392,6 +392,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Wait until the game is running before pausing.");
             return;
         }
+        if (replaySeekRequested || replaySeekInProgress) {
+            showStatus("Wait until the Replay reaches the requested frame before resuming.");
+            return;
+        }
         boolean pause = !frameAdvanceGate.isPaused();
         frameAdvanceGate.setPaused(pause);
         if (pause) wakeRenderLoopForControl();
@@ -407,8 +411,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("The game is not running.");
             return;
         }
-        if (stateOperationPending) {
-            showStatus("Finish the save-state operation before advancing a frame.");
+        if (stateOperationPending || replaySeekRequested || replaySeekInProgress) {
+            showStatus("Finish the current operation before advancing a frame.");
             return;
         }
         if (!frameAdvanceGate.requestSingleStep()) {
@@ -440,12 +444,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return;
             }
             long total = replay.getFrameCount();
-            long current = Math.min(cursor.getCurrentFrame(), Math.max(0L, total - 1L));
+            boolean seeking = replaySeekRequested || replaySeekInProgress;
+            long displayedFrame = seeking ? requestedReplaySeekFrame : cursor.getCurrentFrame();
+            long current = Math.min(displayedFrame, Math.max(0L, total - 1L));
             int progress = total <= 1 ? 0 : (int) Math.min(TIMELINE_PROGRESS_MAX,
                     (current * TIMELINE_PROGRESS_MAX + (total - 1L) / 2L) / (total - 1L));
             if (!timelineTracking) {
                 replayTimeline.setProgress(progress);
-                replayTimelineText.setText("Frame " + cursor.getCurrentFrame() + " / " + total);
+                replayTimelineText.setText((seeking ? "Seeking " : "Frame ")
+                        + displayedFrame + " / " + total);
             }
             boolean enabled = coreStarted && running && frameAdvanceGate.isPaused()
                     && tasTakeoverPlayer == 0 && !replayRecorder.isRecording()
@@ -582,12 +589,13 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             if (isFinishing() || isDestroyed()) return;
             boolean active = coreStarted && running;
             boolean paused = frameAdvanceGate.isPaused();
+            boolean seeking = replaySeekRequested || replaySeekInProgress;
             if (pauseButton != null) {
-                pauseButton.setEnabled(active);
+                pauseButton.setEnabled(active && !seeking);
                 pauseButton.setText(paused ? "RESUME" : "PAUSE");
             }
             if (frameAdvanceButton != null) {
-                frameAdvanceButton.setEnabled(active && paused && !stateOperationPending);
+                frameAdvanceButton.setEnabled(active && paused && !stateOperationPending && !seeking);
             }
             updateTasButtons();
             updateReplayTimeline();
@@ -600,7 +608,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             boolean enabled = coreStarted && running && frameAdvanceGate.isPaused()
                     && playbackCursor != null && tasTakeoverPlayer == 0
                     && !tasBranchStartRequested && !stateOperationPending
-                    && !replaySavingPending && !replayRecorder.isRecording();
+                    && !replaySavingPending && !replayRecorder.isRecording()
+                    && !replaySeekRequested && !replaySeekInProgress;
             if (branchPlayerOneButton != null) branchPlayerOneButton.setEnabled(enabled);
             if (branchPlayerTwoButton != null) branchPlayerTwoButton.setEnabled(enabled);
         });
@@ -617,6 +626,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
         if (stateOperationPending || replaySavingPending || replayRecorder.isRecording()
+                || replaySeekRequested || replaySeekInProgress
                 || tasTakeoverPlayer != 0 || tasBranchStartRequested) {
             showStatus("Finish the current recording or state operation first.");
             return;
