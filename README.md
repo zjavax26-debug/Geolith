@@ -59,7 +59,7 @@ Clone the repository with its pinned source submodules:
 
 The project uses JDK 17, Android compile SDK 36, NDK 30.0.16248370 and builds arm64-v8a only. Local Release builds require the same four signing environment variables; GitHub Actions restores the keystore from repository secrets.
 
-GitHub Actions runs native Release checks and JVM unit tests without generating Debug APKs. A signed ARM64 Release APK is built automatically when application files change on main (or can be started manually). The release workflow requires these repository Actions secrets:
+GitHub Actions runs native Release checks and JVM unit tests without assembling, signing or uploading Debug APKs. A signed ARM64 Release APK is built automatically when application files change on main (or can be started manually). The release workflow requires these repository Actions secrets:
 
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_KEYSTORE_PASSWORD

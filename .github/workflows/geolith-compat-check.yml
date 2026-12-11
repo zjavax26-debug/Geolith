@@ -63,5 +63,5 @@ jobs:
           grep -q "Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo" app/src/main/cpp/geolith_jni.c
       - name: Compile the integrated Geolith JNI modules (Release)
         run: gradle --no-daemon externalNativeBuildRelease
-      - name: Run JVM unit tests (Release variant)
-        run: gradle --no-daemon testReleaseUnitTest
+      - name: Run JVM unit tests without packaging a Debug APK
+        run: gradle --no-daemon testDebugUnitTest

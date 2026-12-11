@@ -53,7 +53,7 @@ NeoGeoInputState, SharedComboController and ComboPlaybackCursor maintain logical
 - Native dependencies: pinned Geolith and Lithogen submodules.
 - JNI library: libgeolith_native.so.
 
-GitHub Actions compiles the Release native libraries, runs Release-variant JVM unit tests without producing Debug APKs, and builds a signed ARM64 Release APK on application changes. The workflow also verifies the APK signature and packaged native libraries.
+GitHub Actions compiles the Release native libraries, runs JVM unit tests without packaging Debug APKs, and builds a signed ARM64 Release APK on application changes. The workflow also verifies the APK signature and packaged native libraries.
 
 ## Verification
 
