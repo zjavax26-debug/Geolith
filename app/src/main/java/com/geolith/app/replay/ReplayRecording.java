@@ -70,6 +70,56 @@ public final class ReplayRecording {
     public boolean isBranch() { return branchInfo != null; }
     public double getDurationSeconds() { return frameCount / metadata.getFrameRateHz(); }
 
+    /**
+     * Creates an independent Replay variant that replaces one player's input
+     * for exactly one frame, then restores the original P1/P2 input snapshots.
+     */
+    public ReplayRecording withSingleFrameInputOverride(long targetFrame,
+                                                         int player,
+                                                         int replacementMask) {
+        if (player != 1 && player != 2) {
+            throw new IllegalArgumentException("Player must be P1 or P2.");
+        }
+        if (targetFrame < 0 || targetFrame >= frameCount) {
+            throw new IllegalArgumentException("Edited frame is outside the Replay.");
+        }
+        if ((replacementMask & ~ComboSequence.ALL_BUTTONS) != 0) {
+            throw new IllegalArgumentException("Edited input contains unsupported button bits.");
+        }
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(this);
+        cursor.seekToFrame(targetFrame);
+        ReplayPlaybackCursor.FrameInput atTarget = cursor.peekNextFrame();
+        if (atTarget == null) throw new IllegalArgumentException("The selected Replay frame is unavailable.");
+
+        java.util.TreeMap<Long, InputEvent> timeline = new java.util.TreeMap<>();
+        for (InputEvent event : events) timeline.put(event.getFrame(), event);
+
+        int editedP1 = player == 1 ? replacementMask : atTarget.getPlayerOne();
+        int editedP2 = player == 2 ? replacementMask : atTarget.getPlayerTwo();
+        timeline.put(targetFrame, new InputEvent(targetFrame, editedP1, editedP2));
+
+        if (targetFrame + 1L < frameCount) {
+            cursor.seekToFrame(targetFrame + 1L);
+            ReplayPlaybackCursor.FrameInput restore = cursor.peekNextFrame();
+            if (restore == null) throw new IllegalStateException("The following Replay frame is unavailable.");
+            timeline.put(targetFrame + 1L, new InputEvent(targetFrame + 1L,
+                    restore.getPlayerOne(), restore.getPlayerTwo()));
+        }
+
+        ArrayList<InputEvent> compact = new ArrayList<>(timeline.size());
+        int previousP1 = -1;
+        int previousP2 = -1;
+        for (InputEvent event : timeline.values()) {
+            if (compact.isEmpty() || event.getPlayerOne() != previousP1
+                    || event.getPlayerTwo() != previousP2) {
+                compact.add(event);
+                previousP1 = event.getPlayerOne();
+                previousP2 = event.getPlayerTwo();
+            }
+        }
+        return new ReplayRecording(metadata, initialState, frameCount, compact, branchInfo);
+    }
+
     /** Provenance for a self-contained continuation captured from a source Replay. */
     public static final class BranchInfo {
         private final String sourceReplaySha256;

@@ -136,6 +136,74 @@ public final class ReplayCodecTest {
     }
 
     @Test
+    public void singleFrameOverrideChangesOnlySelectedPlayerForOneFrame() {
+        ReplayRecording original = sample();
+        ReplayRecording edited = original.withSingleFrameInputOverride(6, 1, 16 | 32 | 64);
+
+        assertEquals(45L, edited.getFrameCount());
+        ReplayPlaybackCursor originalCursor = new ReplayPlaybackCursor(original);
+        originalCursor.seekToFrame(6);
+        assertEquals(16, originalCursor.nextFrame().getPlayerOne());
+
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(edited);
+        cursor.seekToFrame(6);
+        ReplayPlaybackCursor.FrameInput changed = cursor.nextFrame();
+        assertEquals(16 | 32 | 64, changed.getPlayerOne());
+        assertEquals(0, changed.getPlayerTwo());
+        ReplayPlaybackCursor.FrameInput restored = cursor.nextFrame();
+        assertEquals(16, restored.getPlayerOne());
+        assertEquals(0, restored.getPlayerTwo());
+
+        cursor.seekToFrame(12);
+        ReplayPlaybackCursor.FrameInput later = cursor.nextFrame();
+        assertEquals(16 | 32, later.getPlayerOne());
+        assertEquals(128, later.getPlayerTwo());
+    }
+
+    @Test
+    public void singleFrameOverrideCanEditEitherPlayerAndFinalFrame() {
+        ReplayRecording original = sample();
+        ReplayRecording playerTwo = original.withSingleFrameInputOverride(13, 2, 128 | 64);
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(playerTwo);
+        cursor.seekToFrame(13);
+        ReplayPlaybackCursor.FrameInput edited = cursor.nextFrame();
+        assertEquals(16 | 32, edited.getPlayerOne());
+        assertEquals(128 | 64, edited.getPlayerTwo());
+        ReplayPlaybackCursor.FrameInput restored = cursor.nextFrame();
+        assertEquals(16 | 32, restored.getPlayerOne());
+        assertEquals(128, restored.getPlayerTwo());
+
+        ReplayRecording finalFrame = original.withSingleFrameInputOverride(44, 1, 16);
+        cursor = new ReplayPlaybackCursor(finalFrame);
+        cursor.seekToFrame(44);
+        assertEquals(16, cursor.nextFrame().getPlayerOne());
+        assertNull(cursor.nextFrame());
+    }
+
+    @Test
+    public void singleFrameOverrideRejectsInvalidPlayerFrameAndMask() {
+        ReplayRecording original = sample();
+        try {
+            original.withSingleFrameInputOverride(3, 3, 0);
+            fail("Expected invalid player to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("P1 or P2"));
+        }
+        try {
+            original.withSingleFrameInputOverride(45, 1, 0);
+            fail("Expected invalid frame to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("outside"));
+        }
+        try {
+            original.withSingleFrameInputOverride(3, 1, 1 << 14);
+            fail("Expected unsupported button to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("unsupported"));
+        }
+    }
+
+    @Test
     public void recorderPreservesBranchSourceAndForkFrame() {
         ReplayRecorder recorder = new ReplayRecorder();
         String sourceHash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

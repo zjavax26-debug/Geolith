@@ -17,8 +17,11 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -85,6 +88,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Button frameAdvanceButton;
     private Button branchPlayerOneButton;
     private Button branchPlayerTwoButton;
+    private Button editFrameButton;
     private TextView replayTimelineText;
     private SeekBar replayTimeline;
     private boolean timelineTracking;
@@ -359,6 +363,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
                 timelineTracking = true;
+                if (!frameAdvanceGate.isPaused()) {
+                    frameAdvanceGate.setPaused(true);
+                    updateFrameControlButtons();
+                    showStatus("Paused for timeline seeking • Frame "
+                            + (playbackCursor == null ? 0 : playbackCursor.getCurrentFrame()));
+                }
             }
 
             @Override
@@ -367,9 +377,19 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 requestReplaySeek(frameForTimelineProgress(
                         seekBar.getProgress(),
                         activePlaybackReplay == null ? 1 : activePlaybackReplay.getFrameCount()));
+                updateTasButtons();
             }
         });
         panel.addView(timelineRow);
+
+        LinearLayout editRow = new LinearLayout(this);
+        editRow.setOrientation(LinearLayout.HORIZONTAL);
+        editRow.setGravity(Gravity.CENTER);
+        editFrameButton = makeButton("EDIT FRAME INPUT");
+        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(176), dp(34));
+        editParams.setMargins(dp(2), 0, dp(2), dp(3));
+        editRow.addView(editFrameButton, editParams);
+        panel.addView(editRow);
 
         LinearLayout branchRow = new LinearLayout(this);
         branchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -408,6 +428,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         frameAdvanceButton.setOnClickListener(view -> requestFrameAdvance());
         branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
         branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
+        editFrameButton.setOnClickListener(view -> showFrameInputEditor());
 
         replayStopButton.setEnabled(false);
         replayPlayButton.setEnabled(false);
@@ -415,6 +436,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         frameAdvanceButton.setEnabled(false);
         branchPlayerOneButton.setEnabled(false);
         branchPlayerTwoButton.setEnabled(false);
+        editFrameButton.setEnabled(false);
         return panel;
     }
 
@@ -485,7 +507,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 replayTimelineText.setText((seeking ? "Seeking " : "Frame ")
                         + displayedFrame + " / " + total);
             }
-            boolean enabled = coreStarted && running && frameAdvanceGate.isPaused()
+            boolean enabled = coreStarted && running
                     && tasTakeoverPlayer == 0 && !replayRecorder.isRecording()
                     && !replaySeekRequested && !replaySeekInProgress
                     && !stateOperationPending && !replaySavingPending;
@@ -641,9 +663,166 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                     && !tasBranchStartRequested && !stateOperationPending
                     && !replaySavingPending && !replayRecorder.isRecording()
                     && !replaySeekRequested && !replaySeekInProgress;
-            if (branchPlayerOneButton != null) branchPlayerOneButton.setEnabled(enabled);
-            if (branchPlayerTwoButton != null) branchPlayerTwoButton.setEnabled(enabled);
+            boolean idle = enabled && !timelineTracking;
+            if (branchPlayerOneButton != null) branchPlayerOneButton.setEnabled(idle);
+            if (branchPlayerTwoButton != null) branchPlayerTwoButton.setEnabled(idle);
+            ReplayPlaybackCursor cursor = playbackCursor;
+            boolean canEdit = idle && cursor != null && cursor.peekNextFrame() != null;
+            if (editFrameButton != null) editFrameButton.setEnabled(canEdit);
         });
+    }
+
+    private void showFrameInputEditor() {
+        ReplayRecording source = activePlaybackReplay;
+        ReplayPlaybackCursor cursor = playbackCursor;
+        if (!coreStarted || !running || source == null || cursor == null
+                || !frameAdvanceGate.isPaused() || tasTakeoverPlayer != 0
+                || replaySeekRequested || replaySeekInProgress || timelineTracking
+                || replayRecorder.isRecording() || replaySavingPending) {
+            showStatus("Pause a linear Replay at the frame you want to edit first.");
+            updateTasButtons();
+            return;
+        }
+        ReplayPlaybackCursor.FrameInput frameInput = cursor.peekNextFrame();
+        if (frameInput == null) {
+            showStatus("The Replay has ended. Seek to an earlier frame to edit it.");
+            return;
+        }
+
+        final long targetFrame = cursor.getCurrentFrame();
+        final String[] labels = {"UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D",
+                "START", "SELECT", "COIN"};
+        final int[] masks = {ComboSequence.UP, ComboSequence.DOWN, ComboSequence.LEFT,
+                ComboSequence.RIGHT, ComboSequence.A, ComboSequence.B, ComboSequence.C,
+                ComboSequence.D, ComboSequence.START, ComboSequence.SELECT, ComboSequence.COIN};
+        final CheckBox[] checks = new CheckBox[labels.length];
+
+        LinearLayout editor = new LinearLayout(this);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        editor.setPadding(dp(18), dp(8), dp(18), dp(4));
+        TextView help = new TextView(this);
+        help.setTextColor(Color.DKGRAY);
+        help.setTextSize(14);
+        editor.addView(help);
+
+        RadioGroup playerGroup = new RadioGroup(this);
+        playerGroup.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton p1 = new RadioButton(this);
+        p1.setId(7101);
+        p1.setText("Player 1");
+        RadioButton p2 = new RadioButton(this);
+        p2.setId(7102);
+        p2.setText("Player 2");
+        playerGroup.addView(p1);
+        playerGroup.addView(p2);
+        playerGroup.check(selectedPlayer == 2 ? p2.getId() : p1.getId());
+        editor.addView(playerGroup);
+
+        for (int i = 0; i < labels.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(labels.length, i + 2); j++) {
+                CheckBox check = new CheckBox(this);
+                check.setText(labels[j]);
+                check.setTextSize(13);
+                check.setLayoutParams(new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                checks[j] = check;
+                row.addView(check);
+            }
+            editor.addView(row);
+        }
+
+        Runnable loadSelectedPlayerMask = () -> {
+            int selected = playerGroup.getCheckedRadioButtonId() == p2.getId() ? 2 : 1;
+            int mask = selected == 1 ? frameInput.getPlayerOne() : frameInput.getPlayerTwo();
+            for (int i = 0; i < checks.length; i++) checks[i].setChecked((mask & masks[i]) != 0);
+            help.setText("Editing Player " + selected + " at frame " + targetFrame
+                    + ". Changes apply for one frame only; the original input resumes next frame. "
+                    + "The original Replay remains unchanged.");
+        };
+        playerGroup.setOnCheckedChangeListener((group, checkedId) -> loadSelectedPlayerMask.run());
+        loadSelectedPlayerMask.run();
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Edit Replay Input")
+                .setView(editor)
+                .setPositiveButton("Save New Replay", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    int player = playerGroup.getCheckedRadioButtonId() == p2.getId() ? 2 : 1;
+                    int replacementMask = 0;
+                    for (int i = 0; i < checks.length; i++) {
+                        if (checks[i].isChecked()) replacementMask |= masks[i];
+                    }
+                    try {
+                        ReplayRecording edited = source.withSingleFrameInputOverride(
+                                targetFrame, player, replacementMask);
+                        dialog.dismiss();
+                        saveEditedReplayAsync(edited, targetFrame, player);
+                    } catch (Exception exception) {
+                        String message = exception.getMessage();
+                        if (message == null || message.trim().isEmpty()) {
+                            message = exception.getClass().getSimpleName();
+                        }
+                        help.setText("Could not prepare edited Replay: " + message);
+                    }
+                }));
+        dialog.show();
+    }
+
+    private void saveEditedReplayAsync(ReplayRecording edited, long frame, int player) {
+        if (edited == null || replaySavingPending) return;
+        replaySavingPending = true;
+        updateReplayButtons(false, true, playbackCursor != null);
+        updateReplayTimeline();
+        updateTasButtons();
+        showStatus("Saving edited Replay without changing the original…");
+        Thread worker = new Thread(() -> {
+            File saved = null;
+            String error = null;
+            try {
+                saved = new ReplayStore(getApplicationContext()).saveEdited(edited);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final File savedFile = saved;
+            final String saveError = error;
+            runOnUiThread(() -> {
+                replaySavingPending = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (saveError != null) {
+                    showStatus("Could not save edited Replay: " + saveError);
+                    updateReplayTimeline();
+                    updateTasButtons();
+                    return;
+                }
+
+                lastReplay = edited;
+                lastReplayFile = savedFile;
+                activeReplayFile = savedFile;
+                activePlaybackReplay = edited;
+                ReplayPlaybackCursor editedCursor = new ReplayPlaybackCursor(edited);
+                editedCursor.seekToFrame(frame);
+                playbackCursor = editedCursor;
+                selectedPlayer = player;
+                updatePlayerSelector();
+                audioFlushRequested = true;
+                updateReplayButtons(false, false, true);
+                updateReplayTimeline();
+                updateTasButtons();
+                showStatus("Edited Replay saved • frame " + frame + " • P" + player
+                        + " • original unchanged");
+                android.widget.Toast.makeText(this, savedFile.getName(),
+                        android.widget.Toast.LENGTH_LONG).show();
+            });
+        }, "Geolith-replay-edit-save");
+        worker.start();
     }
 
     private void requestTasBranch(int player) {

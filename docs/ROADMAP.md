@@ -38,7 +38,8 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [x] Save a takeover as a separate branch Replay with an independent serialized starting state, source Replay SHA-256 and exact fork frame; never overwrite the source Replay.
 - [x] Add paused Replay timeline seeking to an exact frame by rebuilding native state from the embedded initial checkpoint.
 - [x] Allow P1/P2 takeover branches to start from the selected timeline frame without modifying the source Replay.
-- [ ] Add direct frame-level editing/replacement of P1/P2 input events and a dedicated deterministic re-recording editor.
+- [x] Add a one-frame input editor for either player at a paused timeline position; preserve the original Replay and restore its inputs on the following frame.
+- [ ] Add multi-frame input ranges, event-list editing and a dedicated deterministic re-recording editor.
 
 ## Phase 5 — ROM support expansion
 - [x] Preserve strict conversion for standard-compatible sets.

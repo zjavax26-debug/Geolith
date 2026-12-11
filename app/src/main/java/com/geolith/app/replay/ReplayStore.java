@@ -38,6 +38,19 @@ public final class ReplayStore {
         return target;
     }
 
+    /** Saves an edited Replay as a new library entry without replacing its source. */
+    public synchronized File saveEdited(ReplayRecording recording) throws IOException {
+        if (recording == null) throw new IllegalArgumentException("Replay is required.");
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                .format(new Date());
+        String base = recording.getMetadata().getGameId() + "_edited_" + timestamp;
+        File target = new File(directory, base + ".ngreplay");
+        int suffix = 1;
+        while (target.exists()) target = new File(directory, base + "_" + suffix++ + ".ngreplay");
+        ReplayCodec.writeAtomic(recording, target);
+        return target;
+    }
+
     public synchronized List<File> list() {
         File[] files = directory.listFiles((dir, name) ->
                 name.toLowerCase(Locale.ROOT).endsWith(".ngreplay"));

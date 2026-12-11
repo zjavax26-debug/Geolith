@@ -44,7 +44,8 @@ The format stores no video or audio. Playback applies each event before the matc
 - The playback cursor is marked complete immediately after its final recorded frame, so no unrecorded neutral frame is injected after the Replay.
 - While a linear Replay is paused, the timeline slider can seek to any recorded frame boundary. The emulator restores the embedded initial state and deterministically re-executes the preceding inputs on the emulation thread; audio generated during fast-forward is discarded and the audio output queue is flushed afterwards.
 - A seek first captures a rollback state. If rebuilding the requested position fails, Geolith restores the previous state and leaves the previous cursor position intact; if rollback itself fails, playback is stopped rather than showing a mismatched core/cursor state.
-- Direct in-place replacement of arbitrary P1/P2 input events is still not implemented. To re-record a variation from a chosen frame, pause at the target frame and create a P1/P2 takeover branch; the source Replay remains unchanged.
+- The in-game EDIT FRAME INPUT tool can replace P1 or P2's complete button mask for exactly the paused next frame. It inserts a sparse input event at that boundary and restores both original player snapshots at the following frame; the edited copy is saved under a new filename and becomes the active Replay without changing the source file.
+- Longer alternate sequences are still created with P1/P2 takeover branches, which retain the other player's source input stream.
 - A TAS branch can be started only while a source Replay is paused at a frame boundary. Geolith serializes the current core state, hashes the exact source `.ngreplay` file and records the current cursor frame.
 - While the branch runs, the selected player receives live touch input and the other player's mask comes from the unconsumed source Replay frame. Each effective pair is recorded into a new Replay from branch-relative frame zero.
 - If the source Replay finishes before the branch is stopped, the branch continues as a live two-player session. STOP saves the branch independently; the source Replay is never modified.
@@ -90,4 +91,5 @@ The GGPO+ .gg file was shared only to demonstrate the desired small size. No com
 6. [x] Add five standalone state slots and pause/exact frame advance.
 7. [x] Add P1/P2 TAS takeover and separate branch Replays with self-contained checkpoints.
 8. [x] Add paused timeline seeking to an exact replay frame and deterministically rebuild the native state; use P1/P2 takeover branches to re-record alternate play from that point.
-9. [ ] Add direct frame-level editing/replacement of P1/P2 input events and a dedicated deterministic re-recording editor.
+9. [x] Add exact single-frame P1/P2 input replacement with automatic restoration on the next frame and save as an independent Replay copy.
+10. [ ] Add multi-frame input ranges, event-list editing and a dedicated deterministic re-recording editor.
