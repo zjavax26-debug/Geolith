@@ -15,7 +15,7 @@ A Replay is not an audiovisual recording. Geolith executes the game again using 
 - Pressing REC requests a checkpoint at the next emulation-thread boundary. The core is serialized before the first recorded frame; that state becomes the Replay's exact starting point.
 - Each completed native frame contributes the effective logical P1/P2 button snapshots. A new input event is stored only when either player's mask changes. Frame zero is always explicit and held buttons remain active until the next event.
 - STOP finalizes a recording and saves it atomically into the private Replay Library. The library supports import, export, delete, metadata display and linear playback.
-- Opening a Replay verifies the ROM SHA-256, Geolith core version, AES/MVS mode, BIOS region and input-map version before loading the embedded state.
+- Opening a Replay verifies the ROM SHA-256, Geolith core version, BIOS mode/region, a canonical SHA-256 of normalized BIOS member names plus their uncompressed bytes, and input-map version before loading the embedded state.
 - The core's retro_serialize_size(), retro_serialize() and retro_unserialize() functions are now exposed through JNI. These APIs are currently used for the Replay start checkpoint; standalone save-state slots are not yet implemented.
 
 ## .ngreplay binary format
@@ -23,12 +23,13 @@ A Replay is not an audiovisual recording. Geolith executes the game again using 
 Version 1 uses the eight-byte magic GEORPLY1, a format version and bounded metadata fields:
 - game/set ID and exact .NEO filename;
 - SHA-256 of the .NEO image;
+- canonical SHA-256 of the selected BIOS ZIP's normalized member names and uncompressed data;
 - Geolith core version;
 - AES/MVS system type and BIOS region;
 - emulated frame rate and input-map version;
 - exact total frame count.
 
-The initial serialized core state is GZIP-compressed. The input payload stores monotonically increasing frame deltas as variable-length integers followed by 16-bit logical input snapshots for P1 and P2. Only actual input changes are stored, so neutral/held spans add no event records. A SHA-256 digest covers the complete file body and is checked before parsing. Import also applies file-size, initial-state-size, event-count and frame-count limits.
+The initial serialized core state is GZIP-compressed. BIOS identity is derived from a sorted list of normalized member names and uncompressed contents, so ZIP timestamps, entry ordering and compression level do not change the hash. The input payload stores monotonically increasing frame deltas as variable-length integers followed by 16-bit logical input snapshots for P1 and P2. Only actual input changes are stored, so neutral/held spans add no event records. A SHA-256 digest covers the complete file body and is checked before parsing. Import also applies file-size, initial-state-size, event-count and frame-count limits.
 
 The format stores no video or audio. Playback applies each event before the matching emulated frame and stops after the recorded frame count. It rejects ROM/core/BIOS mismatches instead of guessing.
 

@@ -24,7 +24,7 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [x] Add independent P1/P2 joypad snapshots to the native runtime and apply them immediately before each retro_run() call.
 - [x] Return a zero-based emulated-frame index from each native frame call.
 - [x] Connect persistent input capture/playback to the native frame boundary using both logical player masks.
-- [x] Define the versioned binary .ngreplay format with ROM SHA-256, core version, BIOS mode/region, frame rate, compressed initial state, delta-encoded P1/P2 inputs and integrity digest.
+- [x] Define the versioned binary .ngreplay format with ROM and BIOS content SHA-256, core version, BIOS mode/region, frame rate, compressed initial state, delta-encoded P1/P2 inputs and integrity digest.
 - [x] Add local Replay Library import/export, delete, metadata validation and linear playback.
 - [x] Expose Geolith serialization/deserialization through JNI for Replay start checkpoints.
 - [ ] Verify deterministic round trips and long replays on-device across MVS/AES, BIOS regions and supported ROM variants.

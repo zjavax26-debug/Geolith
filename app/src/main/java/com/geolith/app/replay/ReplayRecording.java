@@ -64,14 +64,15 @@ public final class ReplayRecording {
         private final String gameId;
         private final String romFileName;
         private final String romSha256;
+        private final String biosSha256;
         private final String coreVersion;
         private final String systemType;
         private final String region;
         private final double frameRateHz;
 
         public Metadata(String gameId, String romFileName, String romSha256,
-                        String coreVersion, String systemType, String region,
-                        double frameRateHz) {
+                        String biosSha256, String coreVersion, String systemType,
+                        String region, double frameRateHz) {
             this.gameId = require(gameId, "gameId", 64);
             if (!this.gameId.matches("[a-z0-9][a-z0-9_-]*")) {
                 throw new IllegalArgumentException("Replay game ID is invalid.");
@@ -84,6 +85,11 @@ public final class ReplayRecording {
             this.romSha256 = require(romSha256, "ROM SHA-256", 64).toLowerCase(Locale.ROOT);
             if (!this.romSha256.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Replay ROM SHA-256 is invalid.");
+            }
+            this.biosSha256 = require(biosSha256, "BIOS ZIP SHA-256", 64)
+                    .toLowerCase(Locale.ROOT);
+            if (!this.biosSha256.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("Replay BIOS SHA-256 is invalid.");
             }
             this.coreVersion = require(coreVersion, "core version", 64);
             this.systemType = require(systemType, "system type", 8).toLowerCase(Locale.ROOT);
@@ -104,6 +110,7 @@ public final class ReplayRecording {
         public String getGameId() { return gameId; }
         public String getRomFileName() { return romFileName; }
         public String getRomSha256() { return romSha256; }
+        public String getBiosSha256() { return biosSha256; }
         public String getCoreVersion() { return coreVersion; }
         public String getSystemType() { return systemType; }
         public String getRegion() { return region; }

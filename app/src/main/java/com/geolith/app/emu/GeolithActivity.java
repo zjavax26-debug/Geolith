@@ -350,8 +350,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         if (gameId.isEmpty()) gameId = "neogeo";
         if (gameId.length() > 64) gameId = gameId.substring(0, 64);
         double fps = GeolithNative.getFrameRate();
+        File biosArchive = new File(systemDirectory,
+                "aes".equalsIgnoreCase(systemType) ? "aes.zip" : "neogeo.zip");
         return new ReplayRecording.Metadata(
                 gameId, fileName, ReplayCodec.sha256File(rom),
+                ReplayCodec.sha256ZipContents(biosArchive),
                 GeolithNative.getGeolithVersion(), systemType, region, fps);
     }
 
@@ -363,6 +366,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         if (!metadata.getSystemType().equalsIgnoreCase(systemType)
                 || !metadata.getRegion().equalsIgnoreCase(region)) {
             throw new IOException("Replay BIOS mode or region does not match the selected game session.");
+        }
+        File biosArchive = new File(systemDirectory,
+                "aes".equalsIgnoreCase(systemType) ? "aes.zip" : "neogeo.zip");
+        if (!metadata.getBiosSha256().equalsIgnoreCase(
+                ReplayCodec.sha256ZipContents(biosArchive))) {
+            throw new IOException("Replay was recorded with different BIOS contents.");
         }
         String coreVersion = GeolithNative.getGeolithVersion();
         if (!metadata.getCoreVersion().equals(coreVersion)) {

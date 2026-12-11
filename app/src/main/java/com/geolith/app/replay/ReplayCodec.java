@@ -41,6 +41,7 @@ public final class ReplayCodec {
             out.writeUTF(meta.getGameId());
             out.writeUTF(meta.getRomFileName());
             out.writeUTF(meta.getRomSha256());
+            out.writeUTF(meta.getBiosSha256());
             out.writeUTF(meta.getCoreVersion());
             out.writeUTF(meta.getSystemType());
             out.writeUTF(meta.getRegion());
@@ -158,6 +159,7 @@ public final class ReplayCodec {
             String gameId = readString(in);
             String romFileName = readString(in);
             String romSha256 = readString(in);
+            String biosSha256 = readString(in);
             String coreVersion = readString(in);
             String systemType = readString(in);
             String region = readString(in);
@@ -210,7 +212,7 @@ public final class ReplayCodec {
 
             try {
                 ReplayRecording.Metadata metadata = new ReplayRecording.Metadata(
-                        gameId, romFileName, romSha256, coreVersion,
+                        gameId, romFileName, romSha256, biosSha256, coreVersion,
                         systemType, region, fps);
                 return new ReplayRecording(metadata, initialState, frameCount, events);
             } catch (IllegalArgumentException exception) {
@@ -219,6 +221,53 @@ public final class ReplayCodec {
         } catch (EOFException exception) {
             throw new IOException("Replay file is truncated.", exception);
         }
+    }
+
+    /**
+     * Hashes ZIP members by normalized name and uncompressed bytes. This ignores
+     * ZIP timestamps, compression level and central-directory ordering, while
+     * still detecting BIOS content changes.
+     */
+    public static String sha256ZipContents(File file) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("BIOS archive was not found.");
+        java.util.TreeMap<String, byte[]> members = new java.util.TreeMap<>();
+        long totalBytes = 0;
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                String name = entry.getName().replace('\\', '/')
+                        .toLowerCase(java.util.Locale.ROOT);
+                if (members.containsKey(name)) {
+                    throw new IOException("BIOS archive contains duplicate member names: " + name);
+                }
+                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                try (InputStream input = zip.getInputStream(entry)) {
+                    byte[] buffer = new byte[32 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        totalBytes += count;
+                        if (totalBytes > 128L * 1024L * 1024L) {
+                            throw new IOException("BIOS archive expands beyond the supported size.");
+                        }
+                        content.write(buffer, 0, count);
+                    }
+                }
+                members.put(name, content.toByteArray());
+            }
+        }
+
+        MessageDigest digest = newDigest();
+        for (java.util.Map.Entry<String, byte[]> member : members.entrySet()) {
+            byte[] name = member.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] value = member.getValue();
+            digest.update(java.nio.ByteBuffer.allocate(4).putInt(name.length).array());
+            digest.update(name);
+            digest.update(java.nio.ByteBuffer.allocate(8).putLong(value.length).array());
+            digest.update(value);
+        }
+        return toHex(digest.digest());
     }
 
     public static String sha256File(File file) throws IOException {

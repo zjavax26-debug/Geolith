@@ -14,6 +14,7 @@ public final class ReplayCodecTest {
         ReplayRecording.Metadata metadata = new ReplayRecording.Metadata(
                 "mslug", "mslug.neo",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
                 "0.5.1", "aes", "eu", 59.1856);
         List<ReplayRecording.InputEvent> events = new ArrayList<>();
         events.add(new ReplayRecording.InputEvent(0, 0, 0));
@@ -33,6 +34,7 @@ public final class ReplayCodecTest {
 
         assertEquals(original.getMetadata().getGameId(), decoded.getMetadata().getGameId());
         assertEquals(original.getMetadata().getRomSha256(), decoded.getMetadata().getRomSha256());
+        assertEquals(original.getMetadata().getBiosSha256(), decoded.getMetadata().getBiosSha256());
         assertEquals(original.getFrameCount(), decoded.getFrameCount());
         assertEquals(original.getEvents().size(), decoded.getEvents().size());
         assertArrayEquals(original.getInitialState(), decoded.getInitialState());
