@@ -36,7 +36,9 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [ ] Add named state bookmarks on top of the five persistent save-state slots.
 - [x] Add replay takeover from a paused frame: one selected player becomes live while the other keeps the source Replay's input stream.
 - [x] Save a takeover as a separate branch Replay with an independent serialized starting state, source Replay SHA-256 and exact fork frame; never overwrite the source Replay.
-- [ ] Add frame-level input editing and deterministic re-recording tools for TAS.
+- [x] Add paused Replay timeline seeking to an exact frame by rebuilding native state from the embedded initial checkpoint.
+- [x] Allow P1/P2 takeover branches to start from the selected timeline frame without modifying the source Replay.
+- [ ] Add direct frame-level editing/replacement of P1/P2 input events and a dedicated deterministic re-recording editor.
 
 ## Phase 5 — ROM support expansion
 - [x] Preserve strict conversion for standard-compatible sets.

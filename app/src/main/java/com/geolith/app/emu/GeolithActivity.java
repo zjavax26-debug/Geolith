@@ -19,6 +19,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.geolith.app.combo.ComboSequence;
@@ -83,6 +84,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Button frameAdvanceButton;
     private Button branchPlayerOneButton;
     private Button branchPlayerTwoButton;
+    private TextView replayTimelineText;
+    private SeekBar replayTimeline;
+    private boolean timelineTracking;
     private final FrameAdvanceGate frameAdvanceGate = new FrameAdvanceGate();
     private volatile long lastExecutedFrameIndex = -1;
     private final ReplayRecorder replayRecorder = new ReplayRecorder();
@@ -98,6 +102,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private volatile int tasTakeoverPlayer;
     private volatile boolean audioFlushRequested;
     private volatile ReplayPlaybackCursor playbackCursor;
+    private volatile ReplayRecording activePlaybackReplay;
+    private volatile boolean replaySeekRequested;
+    private volatile boolean replaySeekInProgress;
+    private volatile long requestedReplaySeekFrame;
     private volatile ReplayRecording lastReplay;
     private volatile File lastReplayFile;
     private volatile File activeReplayFile;
@@ -289,6 +297,49 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 transportParams.width, transportParams.height));
         panel.addView(transportRow);
 
+        LinearLayout timelineRow = new LinearLayout(this);
+        timelineRow.setOrientation(LinearLayout.HORIZONTAL);
+        timelineRow.setGravity(Gravity.CENTER_VERTICAL);
+        replayTimelineText = new TextView(this);
+        replayTimelineText.setTextColor(Color.WHITE);
+        replayTimelineText.setTextSize(10);
+        replayTimelineText.setGravity(Gravity.CENTER);
+        replayTimelineText.setText("Frame —");
+        LinearLayout.LayoutParams timelineTextParams = new LinearLayout.LayoutParams(
+                dp(104), dp(34));
+        timelineRow.addView(replayTimelineText, timelineTextParams);
+        replayTimeline = new SeekBar(this);
+        replayTimeline.setMax(10000);
+        timelineRow.addView(replayTimeline, new LinearLayout.LayoutParams(
+                dp(164), dp(34)));
+        replayTimelineText.setVisibility(View.GONE);
+        replayTimeline.setVisibility(View.GONE);
+        replayTimeline.setEnabled(false);
+        replayTimeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser || !timelineTracking) return;
+                ReplayRecording replay = activePlaybackReplay;
+                if (replay == null) return;
+                long target = frameForTimelineProgress(progress, replay.getFrameCount());
+                replayTimelineText.setText("Frame " + target + " / " + replay.getFrameCount());
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+                timelineTracking = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                timelineTracking = false;
+                requestReplaySeek(frameForTimelineProgress(
+                        seekBar.getProgress(),
+                        activePlaybackReplay == null ? 1 : activePlaybackReplay.getFrameCount()));
+            }
+        });
+        panel.addView(timelineRow);
+
         LinearLayout branchRow = new LinearLayout(this);
         branchRow.setOrientation(LinearLayout.HORIZONTAL);
         branchRow.setGravity(Gravity.CENTER);
@@ -367,6 +418,165 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         showStatus("Advancing exactly one emulated frame…");
     }
 
+    private static final int TIMELINE_PROGRESS_MAX = 10000;
+
+    private long frameForTimelineProgress(int progress, long totalFrames) {
+        long lastFrame = Math.max(0L, totalFrames - 1L);
+        return (lastFrame * Math.max(0, Math.min(TIMELINE_PROGRESS_MAX, progress))
+                + TIMELINE_PROGRESS_MAX / 2L) / TIMELINE_PROGRESS_MAX;
+    }
+
+    private void updateReplayTimeline() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || replayTimeline == null
+                    || replayTimelineText == null) return;
+            ReplayRecording replay = activePlaybackReplay;
+            ReplayPlaybackCursor cursor = playbackCursor;
+            boolean visible = replay != null && cursor != null;
+            replayTimeline.setVisibility(visible ? View.VISIBLE : View.GONE);
+            replayTimelineText.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (!visible) {
+                replayTimeline.setEnabled(false);
+                return;
+            }
+            long total = replay.getFrameCount();
+            long current = Math.min(cursor.getCurrentFrame(), Math.max(0L, total - 1L));
+            int progress = total <= 1 ? 0 : (int) Math.min(TIMELINE_PROGRESS_MAX,
+                    (current * TIMELINE_PROGRESS_MAX + (total - 1L) / 2L) / (total - 1L));
+            if (!timelineTracking) {
+                replayTimeline.setProgress(progress);
+                replayTimelineText.setText("Frame " + cursor.getCurrentFrame() + " / " + total);
+            }
+            boolean enabled = coreStarted && running && frameAdvanceGate.isPaused()
+                    && tasTakeoverPlayer == 0 && !replayRecorder.isRecording()
+                    && !replaySeekRequested && !replaySeekInProgress
+                    && !stateOperationPending && !replaySavingPending;
+            replayTimeline.setEnabled(enabled);
+        });
+    }
+
+    private void requestReplaySeek(long targetFrame) {
+        ReplayRecording replay = activePlaybackReplay;
+        ReplayPlaybackCursor cursor = playbackCursor;
+        if (!coreStarted || !running || replay == null || cursor == null) {
+            showStatus("Start a Replay before seeking through its timeline.");
+            updateReplayTimeline();
+            return;
+        }
+        if (!frameAdvanceGate.isPaused()) {
+            showStatus("Pause the Replay before moving to another frame.");
+            updateReplayTimeline();
+            return;
+        }
+        if (tasTakeoverPlayer != 0 || replayRecorder.isRecording()
+                || replaySeekRequested || replaySeekInProgress || stateOperationPending
+                || replaySavingPending) {
+            showStatus("Timeline seeking is unavailable during a TAS recording or another operation.");
+            updateReplayTimeline();
+            return;
+        }
+        if (targetFrame < 0 || targetFrame >= replay.getFrameCount()) {
+            showStatus("Choose a frame inside the Replay.");
+            updateReplayTimeline();
+            return;
+        }
+        if (targetFrame == cursor.getCurrentFrame()) {
+            updateReplayTimeline();
+            return;
+        }
+        requestedReplaySeekFrame = targetFrame;
+        replaySeekRequested = true;
+        replaySeekInProgress = true;
+        updateReplayTimeline();
+        showStatus("Seeking to frame " + targetFrame + "…");
+        wakeRenderLoopForControl();
+    }
+
+    private void processReplaySeekRequest() {
+        if (!replaySeekRequested) return;
+        replaySeekRequested = false;
+        long targetFrame = requestedReplaySeekFrame;
+        ReplayRecording replay = activePlaybackReplay;
+        byte[] rollbackState = null;
+        byte[] initialState = null;
+        boolean restoredPreviousPosition = false;
+        try {
+            ReplayPlaybackCursor currentCursor = playbackCursor;
+            if (replay == null || currentCursor == null || !frameAdvanceGate.isPaused()
+                    || tasTakeoverPlayer != 0 || replayRecorder.isRecording()) {
+                throw new IOException("The Replay is no longer in a seekable paused state.");
+            }
+            if (targetFrame < 0 || targetFrame >= replay.getFrameCount()) {
+                throw new IOException("The requested frame is outside this Replay.");
+            }
+
+            rollbackState = GeolithNative.serializeState();
+            if (rollbackState == null || rollbackState.length == 0) {
+                throw new IOException("Geolith could not preserve the current state before seeking.");
+            }
+            initialState = replay.getInitialState();
+            if (!GeolithNative.unserializeState(initialState)) {
+                String reason = GeolithNative.getLastError();
+                throw new IOException(reason == null || reason.isEmpty()
+                        ? "Geolith rejected the Replay's initial state." : reason);
+            }
+
+            ReplayPlaybackCursor rebuiltCursor = new ReplayPlaybackCursor(replay);
+            short[] discardedAudio = new short[4096];
+            long finalNativeFrame = -1;
+            for (long frame = 0; frame < targetFrame; frame++) {
+                ReplayPlaybackCursor.FrameInput input = rebuiltCursor.nextFrame();
+                if (input == null) throw new IOException("Replay ended while rebuilding the target frame.");
+                finalNativeFrame = GeolithNative.runFrame(
+                        NeoGeoInputMapper.toLibretroMask(input.getPlayerOne()),
+                        NeoGeoInputMapper.toLibretroMask(input.getPlayerTwo()));
+                if (finalNativeFrame < 0) {
+                    throw new IOException("Geolith stopped while rebuilding the Replay timeline.");
+                }
+                int drained;
+                do {
+                    drained = GeolithNative.readAudio(discardedAudio);
+                } while (drained >= discardedAudio.length);
+                if ((frame + 1L) % 300L == 0L) {
+                    showStatus("Seeking Replay • " + (frame + 1L) + " / " + targetFrame);
+                }
+            }
+
+            playbackCursor = rebuiltCursor;
+            lastExecutedFrameIndex = finalNativeFrame;
+            inputState.releaseAll();
+            touchMasks[0] = 0;
+            touchMasks[1] = 0;
+            audioFlushRequested = true;
+            showStatus("Replay paused • frame " + targetFrame + " / " + replay.getFrameCount()
+                    + " • branch P1 or P2 to take over here");
+            updateTasButtons();
+        } catch (Exception exception) {
+            if (rollbackState != null) {
+                restoredPreviousPosition = GeolithNative.unserializeState(rollbackState);
+            }
+            if (!restoredPreviousPosition) {
+                playbackCursor = null;
+                activePlaybackReplay = null;
+                updateReplayButtons(false, false, false);
+            }
+            String message = exception.getMessage();
+            if (message == null || message.trim().isEmpty()) {
+                message = exception.getClass().getSimpleName();
+            }
+            showStatus("Replay seek failed: " + message
+                    + (restoredPreviousPosition ? " Previous position restored."
+                    : " Playback was stopped because the previous state could not be restored."));
+        } finally {
+            if (rollbackState != null) java.util.Arrays.fill(rollbackState, (byte) 0);
+            if (initialState != null) java.util.Arrays.fill(initialState, (byte) 0);
+            replaySeekInProgress = false;
+            updateReplayTimeline();
+            updateFrameControlButtons();
+            updateTasButtons();
+        }
+    }
+
     private void updateFrameControlButtons() {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -380,6 +590,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 frameAdvanceButton.setEnabled(active && paused && !stateOperationPending);
             }
             updateTasButtons();
+            updateReplayTimeline();
         });
     }
 
@@ -539,9 +750,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 armLoadedReplay(replay);
             } catch (Exception exception) {
                 playbackCursor = null;
+                activePlaybackReplay = null;
                 showStatus("Could not play Replay: " + exception.getMessage());
                 updateReplayButtons(false, false, false);
             }
+        }
+
+        if (replaySeekRequested) {
+            processReplaySeekRequest();
         }
     }
 
@@ -794,6 +1010,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             if (replayStopButton != null) replayStopButton.setEnabled(recording);
             if (replayPlayButton != null) replayPlayButton.setEnabled(
                     lastReplay != null && !recording && !saving && !playing);
+            updateReplayTimeline();
         });
     }
 
@@ -887,6 +1104,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
         audioFlushRequested = true;
         lastReplay = replay;
+        activePlaybackReplay = replay;
         playbackCursor = new ReplayPlaybackCursor(replay);
         if (activeReplayFile == null && lastReplayFile != null) {
             activeReplayFile = lastReplayFile;
@@ -1098,6 +1316,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 ReplayPlaybackCursor.FrameInput replayInput = cursor.nextFrame();
                 if (replayInput == null) {
                     playbackCursor = null;
+                    activePlaybackReplay = null;
                     inputState.releaseAll();
                     touchMasks[0] = 0;
                     touchMasks[1] = 0;
@@ -1150,6 +1369,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             }
             if (cursor != null && cursor.getCurrentFrame() >= cursor.getTotalFrames()) {
                 playbackCursor = null;
+                activePlaybackReplay = null;
                 if (tasTakeoverPlayer == 0) {
                     inputState.releaseAll();
                     touchMasks[0] = 0;
@@ -1162,6 +1382,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 }
                 updateReplayButtons(replayRecorder.isRecording(), false, false);
                 updateTasButtons();
+            }
+            ReplayPlaybackCursor timelineCursor = playbackCursor;
+            if (timelineCursor != null && (frameAdvanceGate.isPaused()
+                    || timelineCursor.getCurrentFrame() % 6L == 0L)) {
+                updateReplayTimeline();
             }
             long emulationNanos = System.nanoTime() - frameStart;
             averageEmulationNanos = averageEmulationNanos == 0
@@ -1371,6 +1596,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         pendingStateLoad = null;
         stateOperationPending = false;
         playbackCursor = null;
+        activePlaybackReplay = null;
+        replaySeekRequested = false;
+        replaySeekInProgress = false;
         if (pauseButton != null) {
             pauseButton.setText("PAUSE");
             pauseButton.setEnabled(false);

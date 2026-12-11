@@ -90,6 +90,52 @@ public final class ReplayCodecTest {
     }
 
     @Test
+    public void seekRestoresHeldInputsAndLeavesTargetEventPending() {
+        ReplayRecording replay = sample();
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(replay);
+
+        cursor.seekToFrame(5);
+        assertEquals(5L, cursor.getCurrentFrame());
+        ReplayPlaybackCursor.FrameInput frameFive = cursor.peekNextFrame();
+        assertEquals(5L, frameFive.getFrame());
+        assertEquals(16, frameFive.getPlayerOne());
+        assertEquals(0, frameFive.getPlayerTwo());
+
+        cursor.seekToFrame(20);
+        ReplayPlaybackCursor.FrameInput frameTwenty = cursor.nextFrame();
+        assertEquals(20L, frameTwenty.getFrame());
+        assertEquals(48, frameTwenty.getPlayerOne());
+        assertEquals(128, frameTwenty.getPlayerTwo());
+
+        cursor.seekToFrame(30);
+        ReplayPlaybackCursor.FrameInput frameThirty = cursor.nextFrame();
+        assertEquals(30L, frameThirty.getFrame());
+        assertEquals(0, frameThirty.getPlayerOne());
+        assertEquals(0, frameThirty.getPlayerTwo());
+    }
+
+    @Test
+    public void seekAllowsReplayEndButRejectsOutOfRangeFrames() {
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(sample());
+        cursor.seekToFrame(45);
+        assertEquals(45L, cursor.getCurrentFrame());
+        assertNull(cursor.peekNextFrame());
+
+        try {
+            cursor.seekToFrame(46);
+            fail("Expected out-of-range seek to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("outside"));
+        }
+        try {
+            cursor.seekToFrame(-1);
+            fail("Expected negative seek to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("outside"));
+        }
+    }
+
+    @Test
     public void recorderPreservesBranchSourceAndForkFrame() {
         ReplayRecorder recorder = new ReplayRecorder();
         String sourceHash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

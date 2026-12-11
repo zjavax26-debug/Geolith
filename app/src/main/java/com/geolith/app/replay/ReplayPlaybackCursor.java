@@ -42,6 +42,29 @@ public final class ReplayPlaybackCursor {
         return next;
     }
 
+    /**
+     * Positions the cursor at the next frame to execute. Inputs from events
+     * before that boundary are restored as held state; an event exactly at
+     * the target remains pending so peekNextFrame() applies it to that frame.
+     */
+    public synchronized void seekToFrame(long targetFrame) {
+        if (targetFrame < 0 || targetFrame > recording.getFrameCount()) {
+            throw new IllegalArgumentException("Replay seek frame is outside the recording.");
+        }
+        eventIndex = 0;
+        frame = 0;
+        playerOne = 0;
+        playerTwo = 0;
+        while (eventIndex < recording.getEvents().size()) {
+            ReplayRecording.InputEvent event = recording.getEvents().get(eventIndex);
+            if (event.getFrame() >= targetFrame) break;
+            playerOne = event.getPlayerOne();
+            playerTwo = event.getPlayerTwo();
+            eventIndex++;
+        }
+        frame = targetFrame;
+    }
+
     public synchronized int getCurrentPlayerOne() { return playerOne; }
     public synchronized int getCurrentPlayerTwo() { return playerTwo; }
     public synchronized long getCurrentFrame() { return frame; }
