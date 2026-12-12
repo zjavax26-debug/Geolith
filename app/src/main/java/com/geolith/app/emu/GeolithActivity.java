@@ -739,6 +739,24 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         content.addView(addEventButton, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
 
+        LinearLayout findEventRow = new LinearLayout(this);
+        findEventRow.setOrientation(LinearLayout.HORIZONTAL);
+        findEventRow.setGravity(Gravity.CENTER_VERTICAL);
+        EditText findFrameInput = new EditText(this);
+        findFrameInput.setSingleLine(true);
+        findFrameInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        findFrameInput.setHint("Exact event frame");
+        findFrameInput.setTextSize(13);
+        findEventRow.addView(findFrameInput, new LinearLayout.LayoutParams(
+                0, dp(40), 1f));
+        Button findEventButton = makeButton("FIND");
+        findEventButton.setTextSize(11);
+        LinearLayout.LayoutParams findButtonParams = new LinearLayout.LayoutParams(
+                dp(76), dp(40));
+        findButtonParams.leftMargin = dp(5);
+        findEventRow.addView(findEventButton, findButtonParams);
+        content.addView(findEventRow);
+
         LinearLayout pageRow = new LinearLayout(this);
         pageRow.setOrientation(LinearLayout.HORIZONTAL);
         pageRow.setGravity(Gravity.CENTER);
@@ -827,6 +845,35 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         addEventButton.setOnClickListener(view -> {
             dialog.dismiss();
             showReplayEventEntryDialog(source, draft, -1, page);
+        });
+        findEventButton.setOnClickListener(view -> {
+            long targetFrame;
+            try {
+                targetFrame = Long.parseLong(findFrameInput.getText().toString().trim());
+            } catch (NumberFormatException exception) {
+                findFrameInput.setError("Enter a valid frame number.");
+                return;
+            }
+            int low = 0;
+            int high = draft.size() - 1;
+            int foundIndex = -1;
+            while (low <= high) {
+                int middle = low + (high - low) / 2;
+                long eventFrame = draft.get(middle).getFrame();
+                if (eventFrame == targetFrame) {
+                    foundIndex = middle;
+                    break;
+                }
+                if (eventFrame < targetFrame) low = middle + 1;
+                else high = middle - 1;
+            }
+            if (foundIndex < 0) {
+                findFrameInput.setError("No event exists at frame " + targetFrame + ".");
+                return;
+            }
+            dialog.dismiss();
+            showReplayEventListDialog(source, draft,
+                    foundIndex / REPLAY_EVENT_PAGE_SIZE);
         });
         previousPage.setOnClickListener(view -> {
             dialog.dismiss();
