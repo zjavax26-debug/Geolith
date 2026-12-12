@@ -40,7 +40,8 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [x] Allow P1/P2 takeover branches to start from the selected timeline frame without modifying the source Replay.
 - [x] Add a one-frame input editor for either player at a paused timeline position; preserve the original Replay and restore its inputs on the following frame.
 - [x] Add inclusive multi-frame input ranges for either player, preserving the other player's events and restoring the original input after the range.
-- [ ] Add direct event-list editing and a dedicated deterministic re-recording editor.
+- [x] Add direct event-list editing: add, move, modify or delete sparse P1/P2 events, with frame-zero and duplicate-frame validation.
+- [ ] Add multi-event range selection, event filtering and a dedicated deterministic re-recording editor.
 - [x] Remove the obsolete Legacy Input Sequences section from the main screen; Replay remains the single full-match recording library.
 
 ## Phase 5 — ROM support expansion

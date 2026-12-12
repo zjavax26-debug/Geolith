@@ -296,6 +296,87 @@ public final class ReplayCodecTest {
     }
 
     @Test
+    public void editedEventListCanAddMoveAndChangeEvents() {
+        ReplayRecording original = sample();
+        List<ReplayRecording.InputEvent> draft = new ArrayList<>(original.getEvents());
+
+        draft.add(new ReplayRecording.InputEvent(8, 16 | 64, 128));
+        draft.set(2, new ReplayRecording.InputEvent(14, 16 | 32 | 64, 128));
+        ReplayRecording edited = original.withEditedEvents(draft);
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(edited);
+
+        cursor.seekToFrame(8);
+        ReplayPlaybackCursor.FrameInput added = cursor.nextFrame();
+        assertEquals(16 | 64, added.getPlayerOne());
+        assertEquals(128, added.getPlayerTwo());
+
+        cursor.seekToFrame(14);
+        ReplayPlaybackCursor.FrameInput moved = cursor.nextFrame();
+        assertEquals(16 | 32 | 64, moved.getPlayerOne());
+        assertEquals(128, moved.getPlayerTwo());
+
+        cursor.seekToFrame(15);
+        ReplayPlaybackCursor.FrameInput afterMovedEvent = cursor.nextFrame();
+        assertEquals(16 | 32 | 64, afterMovedEvent.getPlayerOne());
+        assertEquals(128, afterMovedEvent.getPlayerTwo());
+
+        assertEquals(4, original.getEvents().size());
+        assertEquals(12L, original.getEvents().get(2).getFrame());
+    }
+
+    @Test
+    public void editedEventListCanDeleteEventAndPreservesHeldStateUntilNextEvent() {
+        ReplayRecording original = sample();
+        List<ReplayRecording.InputEvent> draft = new ArrayList<>(original.getEvents());
+        draft.remove(2);
+        ReplayRecording edited = original.withEditedEvents(draft);
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(edited);
+
+        cursor.seekToFrame(12);
+        ReplayPlaybackCursor.FrameInput held = cursor.nextFrame();
+        assertEquals(16, held.getPlayerOne());
+        assertEquals(0, held.getPlayerTwo());
+
+        cursor.seekToFrame(30);
+        ReplayPlaybackCursor.FrameInput next = cursor.nextFrame();
+        assertEquals(0, next.getPlayerOne());
+        assertEquals(0, next.getPlayerTwo());
+        assertEquals(4, original.getEvents().size());
+    }
+
+    @Test
+    public void editedEventListRejectsMissingFrameZeroDuplicateAndOutOfRange() {
+        ReplayRecording original = sample();
+
+        List<ReplayRecording.InputEvent> missingZero = new ArrayList<>(original.getEvents());
+        missingZero.remove(0);
+        try {
+            original.withEditedEvents(missingZero);
+            fail("Expected mandatory frame-zero event to be preserved.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("frame-zero"));
+        }
+
+        List<ReplayRecording.InputEvent> duplicate = new ArrayList<>(original.getEvents());
+        duplicate.add(new ReplayRecording.InputEvent(5, 0, 0));
+        try {
+            original.withEditedEvents(duplicate);
+            fail("Expected duplicate frame to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("one input event"));
+        }
+
+        List<ReplayRecording.InputEvent> outside = new ArrayList<>(original.getEvents());
+        outside.add(new ReplayRecording.InputEvent(45, 0, 0));
+        try {
+            original.withEditedEvents(outside);
+            fail("Expected out-of-range event to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("outside"));
+        }
+    }
+
+    @Test
     public void recorderPreservesBranchSourceAndForkFrame() {
         ReplayRecorder recorder = new ReplayRecorder();
         String sourceHash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

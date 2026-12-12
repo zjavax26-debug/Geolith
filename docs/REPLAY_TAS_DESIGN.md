@@ -45,6 +45,7 @@ The format stores no video or audio. Playback applies each event before the matc
 - While a linear Replay is paused, the timeline slider can seek to any recorded frame boundary. The emulator restores the embedded initial state and deterministically re-executes the preceding inputs on the emulation thread; audio generated during fast-forward is discarded and the audio output queue is flushed afterwards.
 - A seek first captures a rollback state. If rebuilding the requested position fails, Geolith restores the previous state and leaves the previous cursor position intact; if rollback itself fails, playback is stopped rather than showing a mismatched core/cursor state.
 - The in-game EDIT INPUT RANGE tool can replace P1 or P2's complete button mask from the paused next frame through a user-selected inclusive end frame. Input changes from the other player remain preserved during the interval, then the edited player's original input is restored at the following frame. The edited copy is saved under a new filename and becomes the active Replay without changing the source file.
+- The in-game EVENT LIST editor presents paged sparse P1/P2 input snapshots and allows users to add events, edit both player masks, move an event to an unused frame, or delete any event except the mandatory frame-zero snapshot. Duplicate frame positions and out-of-range edits are rejected. The model sorts events and compacts consecutive identical snapshots before saving a new Replay copy.
 - Longer alternate sequences are still created with P1/P2 takeover branches, which retain the other player's source input stream.
 - A TAS branch can be started only while a source Replay is paused at a frame boundary. Geolith serializes the current core state, hashes the exact source `.ngreplay` file and records the current cursor frame.
 - While the branch runs, the selected player receives live touch input and the other player's mask comes from the unconsumed source Replay frame. Each effective pair is recorded into a new Replay from branch-relative frame zero.
@@ -93,5 +94,6 @@ The GGPO+ .gg file was shared only to demonstrate the desired small size. No com
 8. [x] Add paused timeline seeking to an exact replay frame and deterministically rebuild the native state; use P1/P2 takeover branches to re-record alternate play from that point.
 9. [x] Add exact single-frame P1/P2 input replacement with automatic restoration on the next frame and save as an independent Replay copy.
 10. [x] Add inclusive multi-frame input ranges for either player, preserving the other player's events and restoring original input after the range.
-11. [ ] Add direct event-list editing and a dedicated deterministic re-recording editor.
+11. [x] Add a paged direct event-list editor to add, move, modify or delete sparse P1/P2 input events while preserving frame zero and validating unique frame positions.
+12. [ ] Add multi-event range selection, event filtering and a dedicated deterministic re-recording editor.
 12. [x] Remove the obsolete Legacy Input Sequences main-screen section; Replay remains the single full-match recording library.

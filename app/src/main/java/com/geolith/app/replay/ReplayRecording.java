@@ -148,6 +148,47 @@ public final class ReplayRecording {
         return new ReplayRecording(metadata, initialState, frameCount, compact, branchInfo);
     }
 
+    /**
+     * Builds a new Replay from a manually edited event list. Events are sorted,
+     * duplicate frame positions are rejected, redundant consecutive snapshots
+     * are compacted, and the mandatory frame-zero snapshot is preserved.
+     */
+    public ReplayRecording withEditedEvents(List<InputEvent> editedEvents) {
+        if (editedEvents == null || editedEvents.isEmpty()
+                || editedEvents.size() > MAX_EVENTS) {
+            throw new IllegalArgumentException("Replay event list is empty or too large.");
+        }
+
+        java.util.TreeMap<Long, InputEvent> sorted = new java.util.TreeMap<>();
+        for (InputEvent event : editedEvents) {
+            if (event == null) {
+                throw new IllegalArgumentException("Replay events cannot contain null entries.");
+            }
+            if (event.getFrame() >= frameCount) {
+                throw new IllegalArgumentException("Event frame is outside the Replay.");
+            }
+            if (sorted.put(event.getFrame(), event) != null) {
+                throw new IllegalArgumentException("Only one input event is allowed per frame.");
+            }
+        }
+        if (!sorted.containsKey(0L)) {
+            throw new IllegalArgumentException("The frame-zero event cannot be removed or moved.");
+        }
+
+        ArrayList<InputEvent> compact = new ArrayList<>(sorted.size());
+        int previousP1 = -1;
+        int previousP2 = -1;
+        for (InputEvent event : sorted.values()) {
+            if (compact.isEmpty() || event.getPlayerOne() != previousP1
+                    || event.getPlayerTwo() != previousP2) {
+                compact.add(event);
+                previousP1 = event.getPlayerOne();
+                previousP2 = event.getPlayerTwo();
+            }
+        }
+        return new ReplayRecording(metadata, initialState, frameCount, compact, branchInfo);
+    }
+
     /** Provenance for a self-contained continuation captured from a source Replay. */
     public static final class BranchInfo {
         private final String sourceReplaySha256;

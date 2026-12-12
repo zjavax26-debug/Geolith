@@ -91,6 +91,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Button branchPlayerOneButton;
     private Button branchPlayerTwoButton;
     private Button editFrameButton;
+    private Button editEventsButton;
     private TextView replayTimelineText;
     private SeekBar replayTimeline;
     private boolean timelineTracking;
@@ -388,9 +389,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         editRow.setOrientation(LinearLayout.HORIZONTAL);
         editRow.setGravity(Gravity.CENTER);
         editFrameButton = makeButton("EDIT INPUT RANGE");
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(176), dp(34));
+        editEventsButton = makeButton("EVENT LIST");
+        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
         editParams.setMargins(dp(2), 0, dp(2), dp(3));
         editRow.addView(editFrameButton, editParams);
+        editRow.addView(editEventsButton, editParams);
         panel.addView(editRow);
 
         LinearLayout branchRow = new LinearLayout(this);
@@ -431,6 +434,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
         branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
         editFrameButton.setOnClickListener(view -> showInputRangeEditor());
+        editEventsButton.setOnClickListener(view -> showReplayEventEditor());
 
         replayStopButton.setEnabled(false);
         replayPlayButton.setEnabled(false);
@@ -439,6 +443,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         branchPlayerOneButton.setEnabled(false);
         branchPlayerTwoButton.setEnabled(false);
         editFrameButton.setEnabled(false);
+        editEventsButton.setEnabled(false);
         return panel;
     }
 
@@ -671,7 +676,371 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             ReplayPlaybackCursor cursor = playbackCursor;
             boolean canEdit = idle && cursor != null && cursor.peekNextFrame() != null;
             if (editFrameButton != null) editFrameButton.setEnabled(canEdit);
+            if (editEventsButton != null) editEventsButton.setEnabled(idle);
         });
+    }
+
+    private static final int REPLAY_EVENT_PAGE_SIZE = 32;
+    private static final String[] REPLAY_BUTTON_LABELS = {
+            "UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D", "START", "SELECT", "COIN"
+    };
+    private static final int[] REPLAY_BUTTON_MASKS = {
+            ComboSequence.UP, ComboSequence.DOWN, ComboSequence.LEFT, ComboSequence.RIGHT,
+            ComboSequence.A, ComboSequence.B, ComboSequence.C, ComboSequence.D,
+            ComboSequence.START, ComboSequence.SELECT, ComboSequence.COIN
+    };
+
+    private void showReplayEventEditor() {
+        ReplayRecording source = activePlaybackReplay;
+        ReplayPlaybackCursor cursor = playbackCursor;
+        if (!coreStarted || !running || source == null || cursor == null
+                || !frameAdvanceGate.isPaused() || tasTakeoverPlayer != 0
+                || replaySeekRequested || replaySeekInProgress || timelineTracking
+                || replayRecorder.isRecording() || replaySavingPending
+                || stateOperationPending) {
+            showStatus("Pause a linear Replay before editing its event list.");
+            updateTasButtons();
+            return;
+        }
+        ArrayList<ReplayRecording.InputEvent> draft =
+                new ArrayList<>(source.getEvents());
+        showReplayEventListDialog(source, draft, 0);
+    }
+
+    private void showReplayEventListDialog(ReplayRecording source,
+                                           ArrayList<ReplayRecording.InputEvent> draft,
+                                           int requestedPage) {
+        if (draft.isEmpty()) {
+            showStatus("A Replay must keep its frame-zero input event.");
+            return;
+        }
+        draft.sort((left, right) -> Long.compare(left.getFrame(), right.getFrame()));
+        int pageCount = Math.max(1, (draft.size() + REPLAY_EVENT_PAGE_SIZE - 1)
+                / REPLAY_EVENT_PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+        int startIndex = page * REPLAY_EVENT_PAGE_SIZE;
+        int endIndex = Math.min(draft.size(), startIndex + REPLAY_EVENT_PAGE_SIZE);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(10), dp(6), dp(10), dp(4));
+
+        TextView summary = new TextView(this);
+        summary.setText(draft.size() + " input events • " + source.getFrameCount()
+                + " frames • Page " + (page + 1) + " / " + pageCount
+                + "\nTap an event to edit its frame or P1/P2 inputs.");
+        summary.setTextColor(Color.DKGRAY);
+        summary.setTextSize(13);
+        summary.setPadding(dp(4), dp(4), dp(4), dp(8));
+        content.addView(summary);
+
+        Button addEventButton = makeButton("ADD EVENT");
+        content.addView(addEventButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+
+        LinearLayout pageRow = new LinearLayout(this);
+        pageRow.setOrientation(LinearLayout.HORIZONTAL);
+        pageRow.setGravity(Gravity.CENTER);
+        Button previousPage = makeButton("PREVIOUS");
+        Button nextPage = makeButton("NEXT");
+        previousPage.setEnabled(page > 0);
+        nextPage.setEnabled(page + 1 < pageCount);
+        pageRow.addView(previousPage, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        pageRow.addView(nextPage, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        content.addView(pageRow);
+
+        ScrollView eventScroll = new ScrollView(this);
+        eventScroll.setFillViewport(false);
+        LinearLayout eventRows = new LinearLayout(this);
+        eventRows.setOrientation(LinearLayout.VERTICAL);
+        for (int index = startIndex; index < endIndex; index++) {
+            final int eventIndex = index;
+            ReplayRecording.InputEvent event = draft.get(index);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(3), dp(2), dp(3), dp(2));
+
+            TextView eventText = new TextView(this);
+            eventText.setText(formatReplayEvent(event));
+            eventText.setTextColor(Color.WHITE);
+            eventText.setTextSize(12);
+            eventText.setPadding(dp(7), dp(8), dp(5), dp(8));
+            eventText.setBackgroundColor(0xff252b35);
+            eventText.setClickable(true);
+            eventText.setFocusable(true);
+            eventText.setOnClickListener(view -> {
+                AlertDialog parent = (AlertDialog) view.getTag();
+                if (parent != null) parent.dismiss();
+                showReplayEventEntryDialog(source, draft, eventIndex, page);
+            });
+            row.addView(eventText, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button editButton = makeButton("EDIT");
+            editButton.setTextSize(11);
+            editButton.setOnClickListener(view -> {
+                AlertDialog parent = (AlertDialog) row.getTag();
+                if (parent != null) parent.dismiss();
+                showReplayEventEntryDialog(source, draft, eventIndex, page);
+            });
+            row.addView(editButton, new LinearLayout.LayoutParams(dp(56), dp(38)));
+
+            Button deleteButton = makeButton("DEL");
+            deleteButton.setTextSize(11);
+            deleteButton.setEnabled(event.getFrame() != 0);
+            deleteButton.setOnClickListener(view -> new AlertDialog.Builder(this)
+                    .setTitle("Delete input event?")
+                    .setMessage("Delete the input change at frame " + event.getFrame()
+                            + "? The previous held inputs will remain active until the next event.")
+                    .setPositiveButton("Delete", (dialog, which) -> {
+                        draft.remove(eventIndex);
+                        AlertDialog parent = (AlertDialog) row.getTag();
+                        if (parent != null) parent.dismiss();
+                        showReplayEventListDialog(source, draft, page);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show());
+            row.addView(deleteButton, new LinearLayout.LayoutParams(dp(54), dp(38)));
+            eventRows.addView(row);
+        }
+        eventScroll.addView(eventRows, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(310));
+        scrollParams.topMargin = dp(4);
+        content.addView(eventScroll, scrollParams);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Replay Event List")
+                .setView(content)
+                .setPositiveButton("Save New Replay", null)
+                .setNegativeButton("Close", null)
+                .create();
+        for (int i = startIndex; i < endIndex; i++) {
+            View row = eventRows.getChildAt(i - startIndex);
+            row.setTag(dialog);
+            View text = ((LinearLayout) row).getChildAt(0);
+            text.setTag(dialog);
+        }
+        addEventButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            showReplayEventEntryDialog(source, draft, -1, page);
+        });
+        previousPage.setOnClickListener(view -> {
+            dialog.dismiss();
+            showReplayEventListDialog(source, draft, page - 1);
+        });
+        nextPage.setOnClickListener(view -> {
+            dialog.dismiss();
+            showReplayEventListDialog(source, draft, page + 1);
+        });
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    try {
+                        ReplayRecording edited = source.withEditedEvents(draft);
+                        ReplayPlaybackCursor cursor = playbackCursor;
+                        long resumeFrame = cursor == null ? 0L
+                                : Math.min(cursor.getCurrentFrame(), edited.getFrameCount() - 1L);
+                        dialog.dismiss();
+                        saveEditedReplayAsync(edited, resumeFrame,
+                                "Replay event list saved • " + edited.getEvents().size()
+                                        + " events • original unchanged");
+                    } catch (Exception exception) {
+                        String message = exception.getMessage();
+                        if (message == null || message.trim().isEmpty()) {
+                            message = exception.getClass().getSimpleName();
+                        }
+                        summary.setText("Could not save this event list: " + message);
+                    }
+                }));
+        dialog.show();
+    }
+
+    private void showReplayEventEntryDialog(ReplayRecording source,
+                                            ArrayList<ReplayRecording.InputEvent> draft,
+                                            int eventIndex,
+                                            int returnPage) {
+        boolean adding = eventIndex < 0;
+        ReplayRecording.InputEvent original = adding ? null : draft.get(eventIndex);
+        long frame;
+        int p1Mask;
+        int p2Mask;
+        if (adding) {
+            ReplayPlaybackCursor current = playbackCursor;
+            long preferred = current == null ? 0L
+                    : Math.min(current.getCurrentFrame(), source.getFrameCount() - 1L);
+            java.util.HashSet<Long> occupied = new java.util.HashSet<>();
+            for (ReplayRecording.InputEvent event : draft) occupied.add(event.getFrame());
+            frame = -1L;
+            for (long candidate = preferred; candidate < source.getFrameCount(); candidate++) {
+                if (!occupied.contains(candidate)) { frame = candidate; break; }
+            }
+            if (frame < 0) {
+                for (long candidate = 1; candidate < preferred; candidate++) {
+                    if (!occupied.contains(candidate)) { frame = candidate; break; }
+                }
+            }
+            if (frame < 0) {
+                showStatus("No unused frame is available for another input event.");
+                showReplayEventListDialog(source, draft, returnPage);
+                return;
+            }
+            try {
+                ReplayRecording preview = source.withEditedEvents(draft);
+                ReplayPlaybackCursor previewCursor = new ReplayPlaybackCursor(preview);
+                previewCursor.seekToFrame(frame);
+                ReplayPlaybackCursor.FrameInput input = previewCursor.peekNextFrame();
+                p1Mask = input == null ? 0 : input.getPlayerOne();
+                p2Mask = input == null ? 0 : input.getPlayerTwo();
+            } catch (Exception exception) {
+                showStatus("Could not inspect the selected frame: " + exception.getMessage());
+                showReplayEventListDialog(source, draft, returnPage);
+                return;
+            }
+        } else {
+            frame = original.getFrame();
+            p1Mask = original.getPlayerOne();
+            p2Mask = original.getPlayerTwo();
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout editor = new LinearLayout(this);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        editor.setPadding(dp(18), dp(8), dp(18), dp(6));
+
+        TextView instructions = new TextView(this);
+        instructions.setTextColor(Color.DKGRAY);
+        instructions.setTextSize(13);
+        instructions.setText(adding
+                ? "Add a new complete P1/P2 input snapshot. The chosen frame must be unused."
+                : "Change the event's frame or complete P1/P2 input snapshots. Frame zero is required and cannot be moved.");
+        editor.addView(instructions);
+
+        TextView frameLabel = new TextView(this);
+        frameLabel.setText("Frame");
+        frameLabel.setTextColor(Color.DKGRAY);
+        frameLabel.setPadding(0, dp(8), 0, 0);
+        editor.addView(frameLabel);
+        EditText frameInput = new EditText(this);
+        frameInput.setSingleLine(true);
+        frameInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        frameInput.setText(String.valueOf(frame));
+        frameInput.setSelectAllOnFocus(true);
+        editor.addView(frameInput, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+
+        CheckBox[] p1Checks = new CheckBox[REPLAY_BUTTON_LABELS.length];
+        CheckBox[] p2Checks = new CheckBox[REPLAY_BUTTON_LABELS.length];
+        addReplayEventInputChecks(editor, "PLAYER 1", p1Mask, p1Checks);
+        addReplayEventInputChecks(editor, "PLAYER 2", p2Mask, p2Checks);
+        scroll.addView(editor, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(adding ? "Add Replay Event" : "Edit Replay Event")
+                .setView(scroll)
+                .setPositiveButton(adding ? "Add Event" : "Save Event", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    long newFrame;
+                    try {
+                        newFrame = Long.parseLong(frameInput.getText().toString().trim());
+                    } catch (NumberFormatException exception) {
+                        frameInput.setError("Enter a valid frame number.");
+                        return;
+                    }
+                    if (newFrame < 0 || newFrame >= source.getFrameCount()) {
+                        frameInput.setError("Frame must be between 0 and "
+                                + (source.getFrameCount() - 1L) + ".");
+                        return;
+                    }
+                    if (original != null && original.getFrame() == 0 && newFrame != 0) {
+                        frameInput.setError("The frame-zero event cannot be moved.");
+                        return;
+                    }
+                    if (adding && newFrame == 0) {
+                        frameInput.setError("Frame zero already contains the required initial event.");
+                        return;
+                    }
+                    for (int i = 0; i < draft.size(); i++) {
+                        if (i != eventIndex && draft.get(i).getFrame() == newFrame) {
+                            frameInput.setError("Another event already uses this frame.");
+                            return;
+                        }
+                    }
+                    if (adding && draft.size() >= ReplayRecording.MAX_EVENTS) {
+                        frameInput.setError("The Replay has reached its event limit.");
+                        return;
+                    }
+
+                    int editedP1 = getReplayEventInputMask(p1Checks);
+                    int editedP2 = getReplayEventInputMask(p2Checks);
+                    ReplayRecording.InputEvent replacement =
+                            new ReplayRecording.InputEvent(newFrame, editedP1, editedP2);
+                    if (adding) draft.add(replacement);
+                    else draft.set(eventIndex, replacement);
+                    draft.sort((left, right) -> Long.compare(left.getFrame(), right.getFrame()));
+                    dialog.dismiss();
+                    showReplayEventListDialog(source, draft, returnPage);
+                }));
+        dialog.show();
+    }
+
+    private void addReplayEventInputChecks(LinearLayout parent,
+                                          String title,
+                                          int initialMask,
+                                          CheckBox[] checks) {
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(Color.DKGRAY);
+        heading.setTextSize(14);
+        heading.setPadding(0, dp(10), 0, dp(2));
+        parent.addView(heading);
+        for (int i = 0; i < REPLAY_BUTTON_LABELS.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(REPLAY_BUTTON_LABELS.length, i + 2); j++) {
+                CheckBox check = new CheckBox(this);
+                check.setText(REPLAY_BUTTON_LABELS[j]);
+                check.setTextSize(13);
+                check.setChecked((initialMask & REPLAY_BUTTON_MASKS[j]) != 0);
+                check.setLayoutParams(new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                checks[j] = check;
+                row.addView(check);
+            }
+            parent.addView(row);
+        }
+    }
+
+    private int getReplayEventInputMask(CheckBox[] checks) {
+        int mask = 0;
+        for (int i = 0; i < checks.length; i++) {
+            if (checks[i] != null && checks[i].isChecked()) {
+                mask |= REPLAY_BUTTON_MASKS[i];
+            }
+        }
+        return mask;
+    }
+
+    private String formatReplayEvent(ReplayRecording.InputEvent event) {
+        return "Frame " + event.getFrame()
+                + "\nP1: " + formatReplayInputMask(event.getPlayerOne())
+                + "\nP2: " + formatReplayInputMask(event.getPlayerTwo());
+    }
+
+    private String formatReplayInputMask(int mask) {
+        if (mask == 0) return "—";
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < REPLAY_BUTTON_LABELS.length; i++) {
+            if ((mask & REPLAY_BUTTON_MASKS[i]) == 0) continue;
+            if (result.length() > 0) result.append(" + ");
+            result.append(REPLAY_BUTTON_LABELS[i]);
+        }
+        return result.toString();
     }
 
     private void showInputRangeEditor() {
@@ -823,6 +1192,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
     private void saveEditedReplayAsync(ReplayRecording edited, long startFrame,
                                        long endFrame, int player) {
+        selectedPlayer = player;
+        saveEditedReplayAsync(edited, startFrame,
+                "Edited Replay saved • frames " + startFrame + "–" + endFrame
+                        + " • P" + player + " • original unchanged");
+    }
+
+    private void saveEditedReplayAsync(ReplayRecording edited, long resumeFrame,
+                                       String successMessage) {
         if (edited == null || replaySavingPending) return;
         replaySavingPending = true;
         updateReplayButtons(false, true, playbackCursor != null);
@@ -857,16 +1234,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 activeReplayFile = savedFile;
                 activePlaybackReplay = edited;
                 ReplayPlaybackCursor editedCursor = new ReplayPlaybackCursor(edited);
-                editedCursor.seekToFrame(startFrame);
+                editedCursor.seekToFrame(Math.max(0L,
+                        Math.min(resumeFrame, edited.getFrameCount() - 1L)));
                 playbackCursor = editedCursor;
-                selectedPlayer = player;
                 updatePlayerSelector();
                 audioFlushRequested = true;
                 updateReplayButtons(false, false, true);
                 updateReplayTimeline();
                 updateTasButtons();
-                showStatus("Edited Replay saved • frames " + startFrame + "–" + endFrame
-                        + " • P" + player + " • original unchanged");
+                showStatus(successMessage);
                 android.widget.Toast.makeText(this, savedFile.getName(),
                         android.widget.Toast.LENGTH_LONG).show();
             });
