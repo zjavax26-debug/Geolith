@@ -16,8 +16,10 @@ import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.text.InputType;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -385,7 +387,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         LinearLayout editRow = new LinearLayout(this);
         editRow.setOrientation(LinearLayout.HORIZONTAL);
         editRow.setGravity(Gravity.CENTER);
-        editFrameButton = makeButton("EDIT FRAME INPUT");
+        editFrameButton = makeButton("EDIT INPUT RANGE");
         LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(dp(176), dp(34));
         editParams.setMargins(dp(2), 0, dp(2), dp(3));
         editRow.addView(editFrameButton, editParams);
@@ -428,7 +430,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         frameAdvanceButton.setOnClickListener(view -> requestFrameAdvance());
         branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
         branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
-        editFrameButton.setOnClickListener(view -> showFrameInputEditor());
+        editFrameButton.setOnClickListener(view -> showInputRangeEditor());
 
         replayStopButton.setEnabled(false);
         replayPlayButton.setEnabled(false);
@@ -672,14 +674,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         });
     }
 
-    private void showFrameInputEditor() {
+    private void showInputRangeEditor() {
         ReplayRecording source = activePlaybackReplay;
         ReplayPlaybackCursor cursor = playbackCursor;
         if (!coreStarted || !running || source == null || cursor == null
                 || !frameAdvanceGate.isPaused() || tasTakeoverPlayer != 0
                 || replaySeekRequested || replaySeekInProgress || timelineTracking
                 || replayRecorder.isRecording() || replaySavingPending) {
-            showStatus("Pause a linear Replay at the frame you want to edit first.");
+            showStatus("Pause a linear Replay at the frame where the edit should begin.");
             updateTasButtons();
             return;
         }
@@ -689,7 +691,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
 
-        final long targetFrame = cursor.getCurrentFrame();
+        final long startFrame = cursor.getCurrentFrame();
+        final long defaultEndFrame = Math.min(source.getFrameCount() - 1L,
+                startFrame + 29L);
         final String[] labels = {"UP", "DOWN", "LEFT", "RIGHT", "A", "B", "C", "D",
                 "START", "SELECT", "COIN"};
         final int[] masks = {ComboSequence.UP, ComboSequence.DOWN, ComboSequence.LEFT,
@@ -697,13 +701,43 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 ComboSequence.D, ComboSequence.START, ComboSequence.SELECT, ComboSequence.COIN};
         final CheckBox[] checks = new CheckBox[labels.length];
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
         LinearLayout editor = new LinearLayout(this);
         editor.setOrientation(LinearLayout.VERTICAL);
         editor.setPadding(dp(18), dp(8), dp(18), dp(4));
+
         TextView help = new TextView(this);
         help.setTextColor(Color.DKGRAY);
         help.setTextSize(14);
+        help.setText("Set one player's complete input state from the starting frame "
+                + startFrame + " through the inclusive end frame. The other player keeps "
+                + "their original input changes. The selected player's original input "
+                + "returns on the following frame. The source Replay is never modified.");
         editor.addView(help);
+
+        TextView startLabel = new TextView(this);
+        startLabel.setText("Starting frame: " + startFrame
+                + " (move the Replay timeline to choose another start)");
+        startLabel.setTextColor(Color.DKGRAY);
+        startLabel.setTextSize(13);
+        startLabel.setPadding(0, dp(10), 0, dp(3));
+        editor.addView(startLabel);
+
+        TextView endLabel = new TextView(this);
+        endLabel.setText("End frame (inclusive)");
+        endLabel.setTextColor(Color.DKGRAY);
+        endLabel.setTextSize(13);
+        editor.addView(endLabel);
+
+        EditText endFrameInput = new EditText(this);
+        endFrameInput.setSingleLine(true);
+        endFrameInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        endFrameInput.setText(String.valueOf(defaultEndFrame));
+        endFrameInput.setSelectAllOnFocus(true);
+        endFrameInput.setHint("Last frame to modify");
+        editor.addView(endFrameInput, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
 
         RadioGroup playerGroup = new RadioGroup(this);
         playerGroup.setOrientation(RadioGroup.HORIZONTAL);
@@ -736,32 +770,46 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         Runnable loadSelectedPlayerMask = () -> {
             int selected = playerGroup.getCheckedRadioButtonId() == p2.getId() ? 2 : 1;
             int mask = selected == 1 ? frameInput.getPlayerOne() : frameInput.getPlayerTwo();
-            for (int i = 0; i < checks.length; i++) checks[i].setChecked((mask & masks[i]) != 0);
-            help.setText("Editing Player " + selected + " at frame " + targetFrame
-                    + ". Changes apply for one frame only; the original input resumes next frame. "
-                    + "The original Replay remains unchanged.");
+            for (int i = 0; i < checks.length; i++) {
+                checks[i].setChecked((mask & masks[i]) != 0);
+            }
         };
         playerGroup.setOnCheckedChangeListener((group, checkedId) -> loadSelectedPlayerMask.run());
         loadSelectedPlayerMask.run();
+        scroll.addView(editor, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Edit Replay Input")
-                .setView(editor)
+                .setTitle("Edit Input Range")
+                .setView(scroll)
                 .setPositiveButton("Save New Replay", null)
                 .setNegativeButton("Cancel", null)
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
+                    String endText = endFrameInput.getText().toString().trim();
+                    long endFrame;
+                    try {
+                        endFrame = Long.parseLong(endText);
+                    } catch (NumberFormatException exception) {
+                        endFrameInput.setError("Enter a valid frame number.");
+                        return;
+                    }
+                    if (endFrame < startFrame || endFrame >= source.getFrameCount()) {
+                        endFrameInput.setError("Choose a frame from " + startFrame
+                                + " to " + (source.getFrameCount() - 1L) + ".");
+                        return;
+                    }
                     int player = playerGroup.getCheckedRadioButtonId() == p2.getId() ? 2 : 1;
                     int replacementMask = 0;
                     for (int i = 0; i < checks.length; i++) {
                         if (checks[i].isChecked()) replacementMask |= masks[i];
                     }
                     try {
-                        ReplayRecording edited = source.withSingleFrameInputOverride(
-                                targetFrame, player, replacementMask);
+                        ReplayRecording edited = source.withInputRangeOverride(
+                                startFrame, endFrame, player, replacementMask);
                         dialog.dismiss();
-                        saveEditedReplayAsync(edited, targetFrame, player);
+                        saveEditedReplayAsync(edited, startFrame, endFrame, player);
                     } catch (Exception exception) {
                         String message = exception.getMessage();
                         if (message == null || message.trim().isEmpty()) {
@@ -773,7 +821,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         dialog.show();
     }
 
-    private void saveEditedReplayAsync(ReplayRecording edited, long frame, int player) {
+    private void saveEditedReplayAsync(ReplayRecording edited, long startFrame,
+                                       long endFrame, int player) {
         if (edited == null || replaySavingPending) return;
         replaySavingPending = true;
         updateReplayButtons(false, true, playbackCursor != null);
@@ -808,7 +857,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 activeReplayFile = savedFile;
                 activePlaybackReplay = edited;
                 ReplayPlaybackCursor editedCursor = new ReplayPlaybackCursor(edited);
-                editedCursor.seekToFrame(frame);
+                editedCursor.seekToFrame(startFrame);
                 playbackCursor = editedCursor;
                 selectedPlayer = player;
                 updatePlayerSelector();
@@ -816,8 +865,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 updateReplayButtons(false, false, true);
                 updateReplayTimeline();
                 updateTasButtons();
-                showStatus("Edited Replay saved • frame " + frame + " • P" + player
-                        + " • original unchanged");
+                showStatus("Edited Replay saved • frames " + startFrame + "–" + endFrame
+                        + " • P" + player + " • original unchanged");
                 android.widget.Toast.makeText(this, savedFile.getName(),
                         android.widget.Toast.LENGTH_LONG).show();
             });

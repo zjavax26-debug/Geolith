@@ -12,17 +12,11 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import android.text.InputType;
-
-import com.geolith.app.combo.ComboJsonCodec;
-import com.geolith.app.combo.ComboLibrary;
-import com.geolith.app.combo.ComboSequence;
 import com.geolith.app.emu.GeolithNative;
 import com.geolith.app.emu.GeolithActivity;
 import com.geolith.app.replay.ReplayCodec;
@@ -46,13 +40,10 @@ import java.util.Locale;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_ROM = 1001;
-    private static final int REQUEST_IMPORT_COMBO = 1002;
-    private static final int REQUEST_EXPORT_COMBO = 1003;
     private static final int REQUEST_IMPORT_NEO = 1004;
     private static final int REQUEST_EXPORT_NEO = 1005;
     private static final int REQUEST_IMPORT_REPLAY = 1006;
     private static final int REQUEST_EXPORT_REPLAY = 1007;
-    private static final int MAX_COMBO_FILE_BYTES = 8 * 1024 * 1024;
 
     private final int backgroundColor = Color.rgb(17, 21, 29);
     private final int cardColor = Color.rgb(27, 33, 44);
@@ -66,10 +57,6 @@ public final class MainActivity extends Activity {
     private LinearLayout neoList;
     private Button importNeoButton;
     private File pendingNeoExportFile;
-
-    private LinearLayout comboList;
-    private TextView comboLibraryStatus;
-    private String pendingComboExportJson;
 
     private LinearLayout replayList;
     private TextView replayLibraryStatus;
@@ -168,27 +155,6 @@ public final class MainActivity extends Activity {
         replayList.setOrientation(LinearLayout.VERTICAL);
         content.addView(replayList);
 
-        addSectionTitle(content, "Legacy Input Sequences");
-        Button importComboButton = createButton("Import Legacy Input File", false);
-        importComboButton.setOnClickListener(view -> openComboPicker());
-        addButtonTo(content, importComboButton);
-
-        Button refreshComboButton = createButton("Refresh Legacy Inputs", false);
-        refreshComboButton.setOnClickListener(view -> refreshComboLibrary());
-        addButtonTo(content, refreshComboButton);
-
-        comboLibraryStatus = new TextView(this);
-        comboLibraryStatus.setTextColor(secondaryText);
-        comboLibraryStatus.setTextSize(13);
-        comboLibraryStatus.setPadding(0, dp(4), 0, dp(10));
-        content.addView(comboLibraryStatus);
-
-        comboList = new LinearLayout(this);
-        comboList.setOrientation(LinearLayout.VERTICAL);
-        content.addView(comboList);
-
-
-
         TextView legalNote = new TextView(this);
         legalNote.setText("ROMs and BIOS files are not included. Import only files you are legally entitled to use.");
         legalNote.setTextColor(secondaryText);
@@ -205,9 +171,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Refresh local Replay and legacy input libraries when returning from another screen.
+        // Refresh the local Replay library when returning from the game.
         refreshReplayLibrary();
-        refreshComboLibrary();
     }
 
     private void refreshReplayLibrary() {
@@ -521,372 +486,6 @@ public final class MainActivity extends Activity {
         worker.start();
     }
 
-    private void refreshComboLibrary() {
-        if (comboList == null || comboLibraryStatus == null) {
-            return;
-        }
-
-        comboLibraryStatus.setText("Loading legacy input sequences…");
-        Thread worker = new Thread(() -> {
-            List<ComboLibrary.Entry> entries = null;
-            String error = null;
-            try {
-                ComboLibrary library = new ComboLibrary(getApplicationContext());
-                entries = library.list();
-            } catch (Exception exception) {
-                error = exception.getMessage();
-                if (error == null || error.trim().isEmpty()) {
-                    error = exception.getClass().getSimpleName();
-                }
-            }
-
-            final List<ComboLibrary.Entry> loadedEntries = entries;
-            final String loadError = error;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-
-                comboList.removeAllViews();
-                if (loadError != null) {
-                    comboLibraryStatus.setText("Could not load saved combos.");
-                    addInfoCard(comboList, "Legacy input library unavailable", loadError);
-                    return;
-                }
-
-                int count = loadedEntries == null ? 0 : loadedEntries.size();
-                comboLibraryStatus.setText(count + " legacy input sequence(s)");
-                if (count == 0) {
-                    addInfoCard(comboList, "No legacy input sequences yet",
-                            "Existing .ngcombo.json files can still be imported here. New full-match .ngreplay files will be stored in the Replay Library.");
-                    return;
-                }
-
-                for (ComboLibrary.Entry entry : loadedEntries) {
-                    addComboRow(entry);
-                }
-            });
-        }, "Geolith-combo-library");
-        worker.start();
-    }
-
-    private void addComboRow(ComboLibrary.Entry entry) {
-        ComboSequence sequence = entry.getSequence();
-        LinearLayout card = createCard();
-
-        TextView title = new TextView(this);
-        title.setText(sequence.getName());
-        title.setTextColor(primaryText);
-        title.setTextSize(15);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        card.addView(title);
-
-        double durationSeconds =
-                sequence.getDurationFrames() / sequence.getFrameRateHz();
-        String details = sequence.getGameId().toUpperCase(Locale.ROOT)
-                + " • Player " + sequence.getPlayer()
-                + " • " + sequence.getDurationFrames() + " frames"
-                + " • " + String.format(Locale.US, "%.2f s", durationSeconds);
-        TextView metadata = new TextView(this);
-        metadata.setText(details);
-        metadata.setTextColor(secondaryText);
-        metadata.setTextSize(12);
-        metadata.setPadding(0, dp(5), 0, 0);
-        card.addView(metadata);
-
-        TextView eventCount = new TextView(this);
-        eventCount.setText(sequence.getEvents().size() + " input changes");
-        eventCount.setTextColor(secondaryText);
-        eventCount.setTextSize(12);
-        eventCount.setPadding(0, dp(3), 0, 0);
-        card.addView(eventCount);
-
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(view -> showComboDetails(entry));
-        addCardTo(comboList, card);
-    }
-
-    private void showComboDetails(ComboLibrary.Entry entry) {
-        String[] actions = {
-                "View details",
-                "Rename",
-                "Export .ngcombo.json",
-                "Delete"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle(entry.getSequence().getName())
-                .setItems(actions, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
-                            showComboMetadata(entry);
-                            break;
-                        case 1:
-                            showRenameComboDialog(entry);
-                            break;
-                        case 2:
-                            beginComboExport(entry);
-                            break;
-                        case 3:
-                            confirmDeleteCombo(entry);
-                            break;
-                        default:
-                            break;
-                    }
-                })
-                .show();
-    }
-
-    private void showComboMetadata(ComboLibrary.Entry entry) {
-        ComboSequence sequence = entry.getSequence();
-        double durationSeconds =
-                sequence.getDurationFrames() / sequence.getFrameRateHz();
-        String details = "Game: " + sequence.getGameId()
-                + "\nPlayer: " + sequence.getPlayer()
-                + "\nDuration: " + sequence.getDurationFrames() + " frames"
-                + " (" + String.format(Locale.US, "%.2f s", durationSeconds) + ")"
-                + "\nFrame rate: " + String.format(Locale.US, "%.3f Hz",
-                        sequence.getFrameRateHz())
-                + "\nInput changes: " + sequence.getEvents().size();
-
-        new AlertDialog.Builder(this)
-                .setTitle(sequence.getName())
-                .setMessage(details)
-                .setPositiveButton("Close", null)
-                .show();
-    }
-
-    private void showRenameComboDialog(ComboLibrary.Entry entry) {
-        EditText nameInput = new EditText(this);
-        nameInput.setSingleLine(true);
-        nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        nameInput.setText(entry.getSequence().getName());
-        nameInput.setSelection(nameInput.length());
-        nameInput.setHint("Input sequence name");
-
-        new AlertDialog.Builder(this)
-                .setTitle("Rename input sequence")
-                .setView(nameInput)
-                .setPositiveButton("Save", (dialog, which) ->
-                        renameCombo(entry, nameInput.getText().toString()))
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void renameCombo(ComboLibrary.Entry entry, String newName) {
-        final String trimmedName = newName == null ? "" : newName.trim();
-        if (trimmedName.isEmpty() || trimmedName.length() > 64) {
-            Toast.makeText(this, "Name must contain 1–64 characters.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        Thread worker = new Thread(() -> {
-            String error = null;
-            try {
-                ComboLibrary library = new ComboLibrary(getApplicationContext());
-                library.rename(entry.getId(), trimmedName);
-            } catch (Exception exception) {
-                error = exception.getMessage();
-                if (error == null || error.trim().isEmpty()) {
-                    error = exception.getClass().getSimpleName();
-                }
-            }
-
-            final String renameError = error;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                if (renameError == null) {
-                    Toast.makeText(this, "Input sequence renamed.", Toast.LENGTH_SHORT).show();
-                    refreshComboLibrary();
-                } else {
-                    Toast.makeText(this, "Could not rename input sequence: " + renameError,
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-        }, "Geolith-combo-rename");
-        worker.start();
-    }
-
-    private void beginComboExport(ComboLibrary.Entry entry) {
-        try {
-            pendingComboExportJson = ComboJsonCodec.encode(entry.getSequence());
-            String safeName = entry.getSequence().getName()
-                    .replaceAll("[^A-Za-z0-9_-]+", "_")
-                    .replaceAll("^_+|_+$", "");
-            if (safeName.length() > 64) {
-                safeName = safeName.substring(0, 64);
-            }
-            if (safeName.isEmpty()) {
-                safeName = "combo";
-            }
-            String fileName = entry.getSequence().getGameId() + "_" + safeName
-                    + ".ngcombo.json";
-
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            intent.putExtra(Intent.EXTRA_TITLE, fileName);
-            startActivityForResult(intent, REQUEST_EXPORT_COMBO);
-        } catch (Exception exception) {
-            pendingComboExportJson = null;
-            Toast.makeText(this, "Could not prepare combo export: "
-                    + exception.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void openComboPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                "application/json",
-                "application/octet-stream",
-                "text/plain"
-        });
-        startActivityForResult(intent, REQUEST_IMPORT_COMBO);
-    }
-
-    private void importComboFile(Uri uri) {
-        comboLibraryStatus.setText("Importing combo…");
-        Thread worker = new Thread(() -> {
-            String error = null;
-            String importedName = null;
-            try (InputStream input = getContentResolver().openInputStream(uri);
-                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                if (input == null) {
-                    throw new IOException("The selected file could not be opened.");
-                }
-
-                byte[] buffer = new byte[8192];
-                int count;
-                int total = 0;
-                while ((count = input.read(buffer)) != -1) {
-                    total += count;
-                    if (total > MAX_COMBO_FILE_BYTES) {
-                        throw new IOException("Combo file exceeds the 8 MB import limit.");
-                    }
-                    output.write(buffer, 0, count);
-                }
-                if (total == 0) {
-                    throw new IOException("The selected combo file is empty.");
-                }
-
-                String json = new String(output.toByteArray(), StandardCharsets.UTF_8);
-                ComboSequence sequence = ComboJsonCodec.decode(json);
-                if (sequence.getEvents().isEmpty()) {
-                    throw new IOException("The combo does not contain any input events.");
-                }
-
-                ComboLibrary library = new ComboLibrary(getApplicationContext());
-                library.save(sequence);
-                importedName = sequence.getName();
-            } catch (Exception exception) {
-                error = exception.getMessage();
-                if (error == null || error.trim().isEmpty()) {
-                    error = exception.getClass().getSimpleName();
-                }
-            }
-
-            final String importError = error;
-            final String name = importedName;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                if (importError == null) {
-                    Toast.makeText(this, "Imported legacy input sequence: " + name,
-                            Toast.LENGTH_LONG).show();
-                    refreshComboLibrary();
-                } else {
-                    comboLibraryStatus.setText("Combo import failed.");
-                    Toast.makeText(this, "Could not import legacy input file: " + importError,
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-        }, "Geolith-combo-import");
-        worker.start();
-    }
-
-    private void writeComboExport(Uri uri) {
-        final String json = pendingComboExportJson;
-        pendingComboExportJson = null;
-        if (json == null) {
-            Toast.makeText(this, "No legacy input export is pending.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        Thread worker = new Thread(() -> {
-            String error = null;
-            try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
-                if (output == null) {
-                    throw new IOException("The selected destination could not be opened.");
-                }
-                output.write(json.getBytes(StandardCharsets.UTF_8));
-                output.flush();
-            } catch (Exception exception) {
-                error = exception.getMessage();
-                if (error == null || error.trim().isEmpty()) {
-                    error = exception.getClass().getSimpleName();
-                }
-            }
-
-            final String exportError = error;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                if (exportError == null) {
-                    Toast.makeText(this, "Legacy input file exported successfully.",
-                            Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, "Could not export legacy input file: " + exportError,
-                            Toast.LENGTH_LONG).show();
-                }
-            });
-        }, "Geolith-combo-export");
-        worker.start();
-    }
-
-    private void confirmDeleteCombo(ComboLibrary.Entry entry) {
-        new AlertDialog.Builder(this)
-                .setTitle("Delete legacy input sequence?")
-                .setMessage("This will permanently delete the legacy input sequence " + entry.getSequence().getName() + ".")
-                .setPositiveButton("Delete", (dialog, which) -> deleteCombo(entry))
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void deleteCombo(ComboLibrary.Entry entry) {
-        Thread worker = new Thread(() -> {
-            try {
-                ComboLibrary library = new ComboLibrary(getApplicationContext());
-                library.delete(entry.getId());
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) {
-                        return;
-                    }
-                    Toast.makeText(this, "Legacy input sequence deleted.", Toast.LENGTH_SHORT).show();
-                    refreshComboLibrary();
-                });
-            } catch (Exception exception) {
-                String message = exception.getMessage();
-                final String error = (message == null || message.trim().isEmpty())
-                        ? exception.getClass().getSimpleName() : message;
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, "Could not delete legacy input sequence: " + error,
-                                Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-        }, "Geolith-combo-delete");
-        worker.start();
-    }
-
     private void addSectionTitle(LinearLayout parent, String text) {
         TextView heading = new TextView(this);
         heading.setText(text);
@@ -988,22 +587,6 @@ public final class MainActivity extends Activity {
                 writeReplayExport(data.getData());
             } else {
                 pendingReplayExportFile = null;
-            }
-            return;
-        }
-
-        if (requestCode == REQUEST_IMPORT_COMBO) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                importComboFile(data.getData());
-            }
-            return;
-        }
-
-        if (requestCode == REQUEST_EXPORT_COMBO) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                writeComboExport(data.getData());
-            } else {
-                pendingComboExportJson = null;
             }
             return;
         }

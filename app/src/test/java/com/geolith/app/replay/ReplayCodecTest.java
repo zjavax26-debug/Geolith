@@ -204,6 +204,98 @@ public final class ReplayCodecTest {
     }
 
     @Test
+    public void inputRangeOverrideHoldsSelectedPlayerAndPreservesOtherPlayerEvents() {
+        ReplayRecording original = sample();
+        ReplayRecording edited = original.withInputRangeOverride(6, 20, 1, 16 | 8);
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(edited);
+
+        cursor.seekToFrame(6);
+        ReplayPlaybackCursor.FrameInput frameSix = cursor.nextFrame();
+        assertEquals(16 | 8, frameSix.getPlayerOne());
+        assertEquals(0, frameSix.getPlayerTwo());
+
+        cursor.seekToFrame(11);
+        assertEquals(16 | 8, cursor.nextFrame().getPlayerOne());
+
+        cursor.seekToFrame(12);
+        ReplayPlaybackCursor.FrameInput frameTwelve = cursor.nextFrame();
+        assertEquals(16 | 8, frameTwelve.getPlayerOne());
+        assertEquals(128, frameTwelve.getPlayerTwo());
+
+        cursor.seekToFrame(20);
+        ReplayPlaybackCursor.FrameInput frameTwenty = cursor.nextFrame();
+        assertEquals(16 | 8, frameTwenty.getPlayerOne());
+        assertEquals(128, frameTwenty.getPlayerTwo());
+
+        cursor.seekToFrame(21);
+        ReplayPlaybackCursor.FrameInput restored = cursor.nextFrame();
+        assertEquals(16 | 32, restored.getPlayerOne());
+        assertEquals(128, restored.getPlayerTwo());
+
+        cursor.seekToFrame(30);
+        ReplayPlaybackCursor.FrameInput later = cursor.nextFrame();
+        assertEquals(0, later.getPlayerOne());
+        assertEquals(0, later.getPlayerTwo());
+    }
+
+    @Test
+    public void inputRangeOverrideCanEditPlayerTwoAndEndAtLastFrame() {
+        ReplayRecording edited = sample().withInputRangeOverride(10, 44, 2, 128 | 64);
+        ReplayPlaybackCursor cursor = new ReplayPlaybackCursor(edited);
+
+        cursor.seekToFrame(10);
+        ReplayPlaybackCursor.FrameInput first = cursor.nextFrame();
+        assertEquals(16, first.getPlayerOne());
+        assertEquals(128 | 64, first.getPlayerTwo());
+
+        cursor.seekToFrame(12);
+        ReplayPlaybackCursor.FrameInput changed = cursor.nextFrame();
+        assertEquals(16 | 32, changed.getPlayerOne());
+        assertEquals(128 | 64, changed.getPlayerTwo());
+
+        cursor.seekToFrame(44);
+        ReplayPlaybackCursor.FrameInput last = cursor.nextFrame();
+        assertEquals(0, last.getPlayerOne());
+        assertEquals(128 | 64, last.getPlayerTwo());
+        assertNull(cursor.nextFrame());
+    }
+
+    @Test
+    public void inputRangeOverrideRejectsInvalidRangesPlayersAndMasks() {
+        ReplayRecording original = sample();
+        try {
+            original.withInputRangeOverride(-1, 2, 1, 0);
+            fail("Expected negative start frame to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("range"));
+        }
+        try {
+            original.withInputRangeOverride(10, 9, 1, 0);
+            fail("Expected reversed range to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("range"));
+        }
+        try {
+            original.withInputRangeOverride(0, 45, 1, 0);
+            fail("Expected end past the Replay to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("range"));
+        }
+        try {
+            original.withInputRangeOverride(0, 2, 0, 0);
+            fail("Expected invalid player to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("P1 or P2"));
+        }
+        try {
+            original.withInputRangeOverride(0, 2, 1, 1 << 14);
+            fail("Expected unsupported button mask to be rejected.");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("unsupported"));
+        }
+    }
+
+    @Test
     public void recorderPreservesBranchSourceAndForkFrame() {
         ReplayRecorder recorder = new ReplayRecorder();
         String sourceHash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

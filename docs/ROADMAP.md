@@ -39,7 +39,9 @@ The current priority is to consolidate the new Geolith repository and preserve t
 - [x] Add paused Replay timeline seeking to an exact frame by rebuilding native state from the embedded initial checkpoint.
 - [x] Allow P1/P2 takeover branches to start from the selected timeline frame without modifying the source Replay.
 - [x] Add a one-frame input editor for either player at a paused timeline position; preserve the original Replay and restore its inputs on the following frame.
-- [ ] Add multi-frame input ranges, event-list editing and a dedicated deterministic re-recording editor.
+- [x] Add inclusive multi-frame input ranges for either player, preserving the other player's events and restoring the original input after the range.
+- [ ] Add direct event-list editing and a dedicated deterministic re-recording editor.
+- [x] Remove the obsolete Legacy Input Sequences section from the main screen; Replay remains the single full-match recording library.
 
 ## Phase 5 — ROM support expansion
 - [x] Preserve strict conversion for standard-compatible sets.
