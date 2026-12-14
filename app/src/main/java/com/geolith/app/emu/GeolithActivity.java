@@ -505,8 +505,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("The game is not running.");
             return;
         }
-        if (stateOperationPending || replaySeekRequested || replaySeekInProgress || rewindRequested) {
-            showStatus("Finish the current operation before advancing a frame.");
+        if (stateOperationPending || replaySeekRequested || replaySeekInProgress
+                || rewindRequested || rewindPaused) {
+            showStatus("Finish rewind with CONTINUE before advancing a frame.");
             return;
         }
         if (!frameAdvanceGate.requestSingleStep()) {
@@ -690,7 +691,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             }
             if (frameAdvanceButton != null) {
                 frameAdvanceButton.setEnabled(active && paused && !stateOperationPending
-                        && !seeking && !rewindRequested);
+                        && !seeking && !rewindRequested && !rewindPaused);
             }
             updateTasButtons();
             updateReplayTimeline();
@@ -1524,7 +1525,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void continueFromRewind() {
-        if (!coreStarted || !running || !rewindPaused) return;
+        if (!coreStarted || !running || !rewindPaused || stateOperationPending
+                || rewindRequested || replaySeekRequested || replaySeekInProgress) return;
         rewindBuffer.commitBranch();
         rewindPaused = false;
         frameAdvanceGate.setPaused(false);
@@ -1549,7 +1551,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             }
             if (continueButton != null) {
                 continueButton.setEnabled(coreStarted && running
-                        && rewindPaused && !rewindRequested);
+                        && rewindPaused && !rewindRequested && !stateOperationPending
+                        && !replaySeekRequested && !replaySeekInProgress);
             }
         });
     }
