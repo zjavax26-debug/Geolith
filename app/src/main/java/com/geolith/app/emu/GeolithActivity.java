@@ -89,6 +89,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private Button loadStateButton;
     private Button pauseButton;
     private Button frameAdvanceButton;
+    private Button rewindButton;
+    private Button continueButton;
     private Button branchPlayerOneButton;
     private Button branchPlayerTwoButton;
     private Button editFrameButton;
@@ -97,6 +99,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private SeekBar replayTimeline;
     private boolean timelineTracking;
     private final FrameAdvanceGate frameAdvanceGate = new FrameAdvanceGate();
+    private final RewindBuffer rewindBuffer = new RewindBuffer();
+    private final int[] rewindInputPair = new int[2];
+    private final short[] rewindDiscardedAudio = new short[4096];
+    private volatile boolean rewindRequested;
+    private volatile boolean rewindPaused;
+    private volatile boolean rewindInitializationFailed;
     private volatile long lastExecutedFrameIndex = -1;
     private final ReplayRecorder replayRecorder = new ReplayRecorder();
     private volatile boolean stateOperationPending;
@@ -336,6 +344,20 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 transportParams.width, transportParams.height));
         panel.addView(transportRow);
 
+        LinearLayout rewindRow = new LinearLayout(this);
+        rewindRow.setOrientation(LinearLayout.HORIZONTAL);
+        rewindRow.setGravity(Gravity.CENTER);
+        rewindButton = makeButton("REWIND 0.0S");
+        continueButton = makeButton("CONTINUE");
+        LinearLayout.LayoutParams rewindParams = new LinearLayout.LayoutParams(
+                dp(112), dp(36));
+        rewindParams.setMargins(dp(2), 0, dp(2), dp(3));
+        rewindRow.addView(rewindButton, new LinearLayout.LayoutParams(
+                rewindParams.width, rewindParams.height));
+        rewindRow.addView(continueButton, new LinearLayout.LayoutParams(
+                rewindParams.width, rewindParams.height));
+        panel.addView(rewindRow);
+
         LinearLayout timelineRow = new LinearLayout(this);
         timelineRow.setOrientation(LinearLayout.HORIZONTAL);
         timelineRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -432,6 +454,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         loadStateButton.setOnClickListener(view -> showSaveStateSlotPicker(false));
         pauseButton.setOnClickListener(view -> togglePause());
         frameAdvanceButton.setOnClickListener(view -> requestFrameAdvance());
+        rewindButton.setOnClickListener(view -> requestRewind());
+        continueButton.setOnClickListener(view -> continueFromRewind());
         branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
         branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
         editFrameButton.setOnClickListener(view -> showInputRangeEditor());
@@ -441,6 +465,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         replayPlayButton.setEnabled(false);
         pauseButton.setEnabled(false);
         frameAdvanceButton.setEnabled(false);
+        rewindButton.setEnabled(false);
+        continueButton.setEnabled(false);
         branchPlayerOneButton.setEnabled(false);
         branchPlayerTwoButton.setEnabled(false);
         editFrameButton.setEnabled(false);
@@ -455,6 +481,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
         if (replaySeekRequested || replaySeekInProgress) {
             showStatus("Wait until the Replay reaches the requested frame before resuming.");
+            return;
+        }
+        if (rewindPaused) {
+            continueFromRewind();
             return;
         }
         boolean pause = !frameAdvanceGate.isPaused();
@@ -652,14 +682,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             boolean paused = frameAdvanceGate.isPaused();
             boolean seeking = replaySeekRequested || replaySeekInProgress;
             if (pauseButton != null) {
-                pauseButton.setEnabled(active && !seeking);
-                pauseButton.setText(paused ? "RESUME" : "PAUSE");
+                pauseButton.setEnabled(active && !seeking && !rewindPaused);
+                pauseButton.setText(rewindPaused ? "PAUSED" : (paused ? "RESUME" : "PAUSE"));
             }
             if (frameAdvanceButton != null) {
                 frameAdvanceButton.setEnabled(active && paused && !stateOperationPending && !seeking);
             }
             updateTasButtons();
             updateReplayTimeline();
+            updateRewindButtons();
         });
     }
 
@@ -1331,6 +1362,212 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         frameAdvanceGate.wakeForControl();
     }
 
+    private boolean isRewindModeEligible() {
+        return coreStarted && running
+                && playbackCursor == null && activePlaybackReplay == null
+                && !replayRecorder.isRecording() && !recordStartRequested
+                && !recordStopRequested && !playLastRequested
+                && !tasBranchStartRequested && tasTakeoverPlayer == 0
+                && !stateOperationPending && !replaySavingPending;
+    }
+
+    /** Starts or clears the live rewind ring when the current mode changes. */
+    private void syncRewindBufferMode() {
+        if (!isRewindModeEligible()) {
+            if (rewindBuffer.isActive()) rewindBuffer.clear();
+            rewindInitializationFailed = false;
+            if (!rewindPaused) updateRewindButtons();
+            return;
+        }
+        if (!rewindBuffer.isActive() && !rewindInitializationFailed) {
+            byte[] initialState = null;
+            try {
+                initialState = GeolithNative.serializeState();
+                if (initialState == null || initialState.length == 0) {
+                    throw new IOException("Geolith could not capture its initial rewind checkpoint.");
+                }
+                float fps = GeolithNative.getFrameRate();
+                if (!(fps > 1.0f && fps < 240.0f)) fps = 59.1856f;
+                rewindBuffer.start(fps, initialState);
+                showStatus("Rewind ready • rolling 5-second history is being captured");
+            } catch (Exception exception) {
+                rewindInitializationFailed = true;
+                showStatus("Rewind is unavailable: " + exception.getMessage());
+            } finally {
+                if (initialState != null) java.util.Arrays.fill(initialState, (byte) 0);
+            }
+            updateRewindButtons();
+        }
+    }
+
+    private void requestRewind() {
+        if (!coreStarted || !running || !isRewindModeEligible()
+                || rewindRequested || !rewindBuffer.isActive()) {
+            showStatus("Rewind is available during ordinary live gameplay, not Replay or TAS.");
+            return;
+        }
+        if (rewindBuffer.getBufferedFrames() <= 0L) {
+            showStatus("Rewind history is not ready yet. Keep playing for a moment.");
+            return;
+        }
+        rewindRequested = true;
+        frameAdvanceGate.setPaused(true);
+        audioFlushRequested = true;
+        updateFrameControlButtons();
+        showStatus("Rewinding up to five seconds…");
+        wakeRenderLoopForControl();
+    }
+
+    /** Called only on the emulation thread, at a controlled frame boundary. */
+    private void processRewindRequest() {
+        if (!rewindRequested) return;
+        rewindRequested = false;
+        frameAdvanceGate.setPaused(true);
+
+        RewindBuffer.RewindPlan plan = rewindBuffer.createPlan(
+                rewindBuffer.getRequestedRewindFrames());
+        if (plan == null) {
+            rewindPaused = true;
+            showStatus("No earlier checkpoint is available. Press CONTINUE to resume.");
+            updateFrameControlButtons();
+            return;
+        }
+
+        byte[] rollbackState = null;
+        long oldFrame = rewindBuffer.getCurrentFrame();
+        long rebuildStartNanos = System.nanoTime();
+        long rebuiltFrames = 0L;
+        boolean restoredPreviousPosition = false;
+        try {
+            rollbackState = GeolithNative.serializeState();
+            if (rollbackState == null || rollbackState.length == 0) {
+                throw new IOException("Geolith could not preserve the current state before rewinding.");
+            }
+
+            audioFlushRequested = true;
+            byte[] checkpointState = plan.getCheckpointState();
+            if (!GeolithNative.unserializeState(checkpointState)) {
+                String reason = GeolithNative.getLastError();
+                throw new IOException(reason == null || reason.isEmpty()
+                        ? "Geolith rejected the rewind checkpoint." : reason);
+            }
+
+            for (long frame = plan.getCheckpointFrame();
+                 frame < plan.getTargetFrame(); frame++) {
+                rewindBuffer.readInputs(frame, rewindInputPair);
+                long nativeFrame = GeolithNative.runFrame(
+                        NeoGeoInputMapper.toLibretroMask(rewindInputPair[0]),
+                        NeoGeoInputMapper.toLibretroMask(rewindInputPair[1]));
+                if (nativeFrame < 0) {
+                    throw new IOException("Geolith stopped while rebuilding the rewind target.");
+                }
+                lastExecutedFrameIndex = nativeFrame;
+                rebuiltFrames++;
+
+                int drained;
+                do {
+                    drained = GeolithNative.readAudio(rewindDiscardedAudio);
+                } while (drained >= rewindDiscardedAudio.length);
+            }
+
+            rewindBuffer.setCurrentFrame(plan.getTargetFrame());
+            lastExecutedFrameIndex = plan.getTargetFrame() - 1L;
+            inputState.releaseAll();
+            touchMasks[0] = 0;
+            touchMasks[1] = 0;
+            rewindPaused = true;
+            audioFlushRequested = true;
+
+            double movedSeconds = (oldFrame - plan.getTargetFrame())
+                    / Math.max(1.0, GeolithNative.getFrameRate());
+            long elapsedMillis = (System.nanoTime() - rebuildStartNanos) / 1_000_000L;
+            double memoryMb = rewindBuffer.getMemoryBytes() / (1024.0 * 1024.0);
+            showStatus(String.format(Locale.US,
+                    "Rewound %.1fs • paused • %d frames rebuilt in %d ms\n"
+                            + "History RAM %.1f MB • snapshots avg %d ms / max %d ms",
+                    movedSeconds, rebuiltFrames, elapsedMillis, memoryMb,
+                    rewindBuffer.getLastCaptureMillis(), rewindBuffer.getMaxCaptureMillis()));
+        } catch (Exception exception) {
+            if (rollbackState != null) {
+                restoredPreviousPosition = GeolithNative.unserializeState(rollbackState);
+            }
+            if (!restoredPreviousPosition && rollbackState != null) {
+                rewindBuffer.clear();
+                rewindInitializationFailed = true;
+            }
+            rewindPaused = true;
+            String reason = exception.getMessage();
+            if (reason == null || reason.trim().isEmpty()) {
+                reason = exception.getClass().getSimpleName();
+            }
+            showStatus("Rewind failed: " + reason
+                    + (restoredPreviousPosition ? " • previous game state restored"
+                    : " • game remains paused"));
+        } finally {
+            if (rollbackState != null) java.util.Arrays.fill(rollbackState, (byte) 0);
+            plan.release();
+            audioFlushRequested = true;
+            updateFrameControlButtons();
+            updateRewindButtons();
+        }
+    }
+
+    private void continueFromRewind() {
+        if (!coreStarted || !running || !rewindPaused) return;
+        rewindBuffer.commitBranch();
+        rewindPaused = false;
+        frameAdvanceGate.setPaused(false);
+        audioFlushRequested = true;
+        updateFrameControlButtons();
+        updateRewindButtons();
+        showStatus("Continued from the selected point • later history discarded");
+    }
+
+    private void updateRewindButtons() {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            double availableSeconds = rewindBuffer.getBufferedSeconds();
+            if (rewindButton != null) {
+                rewindButton.setText(String.format(Locale.US,
+                        "REWIND %.1fS", availableSeconds));
+                boolean allowed = coreStarted && running && isRewindModeEligible()
+                        && rewindBuffer.isActive() && rewindBuffer.getBufferedFrames() > 0L
+                        && !rewindRequested;
+                rewindButton.setEnabled(allowed);
+            }
+            if (continueButton != null) {
+                continueButton.setEnabled(coreStarted && running
+                        && rewindPaused && !rewindRequested);
+            }
+        });
+    }
+
+    private void captureRewindCheckpointIfNeeded(int logicalPlayerOne, int logicalPlayerTwo) {
+        if (!rewindBuffer.isActive()) return;
+        boolean due = rewindBuffer.recordFrame(logicalPlayerOne, logicalPlayerTwo);
+        if (!due) return;
+
+        byte[] checkpoint = null;
+        long captureStart = System.nanoTime();
+        try {
+            checkpoint = GeolithNative.serializeState();
+            long captureNanos = System.nanoTime() - captureStart;
+            if (checkpoint == null || checkpoint.length == 0) {
+                throw new IOException("Geolith returned an empty rewind checkpoint.");
+            }
+            rewindBuffer.addCheckpoint(checkpoint, captureNanos);
+            updateRewindButtons();
+        } catch (Exception exception) {
+            rewindBuffer.clear();
+            rewindInitializationFailed = true;
+            rewindPaused = false;
+            showStatus("Rewind disabled after a checkpoint error: " + exception.getMessage());
+            updateRewindButtons();
+        } finally {
+            if (checkpoint != null) java.util.Arrays.fill(checkpoint, (byte) 0);
+        }
+    }
+
     private void finishReplayRecording() {
         recordStopRequested = false;
         boolean wasBranch = tasTakeoverPlayer != 0;
@@ -1630,6 +1867,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 inputState.releaseAll();
                 touchMasks[0] = 0;
                 touchMasks[1] = 0;
+                rewindBuffer.clear();
+                rewindPaused = false;
+                rewindInitializationFailed = false;
                 audioFlushRequested = true;
                 stateOperationPending = false;
                 updateFrameControlButtons();
@@ -1789,6 +2029,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void armLoadedReplay(ReplayRecording replay) throws IOException {
+        rewindBuffer.clear();
+        rewindPaused = false;
+        rewindInitializationFailed = false;
         validateReplayForCurrentGame(replay);
         if (!GeolithNative.unserializeState(replay.getInitialState())) {
             String reason = GeolithNative.getLastError();
@@ -1949,6 +2192,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return;
             }
             frameAdvanceGate.reset();
+            rewindBuffer.clear();
+            rewindRequested = false;
+            rewindPaused = false;
+            rewindInitializationFailed = false;
             lastExecutedFrameIndex = -1;
             coreStarted = true;
             running = true;
@@ -1993,9 +2240,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             processStateRequests();
             processReplayRequests();
+            syncRewindBufferMode();
+            processRewindRequest();
 
-            // Control-only wakeups service save/load/Replay requests without
-            // advancing the emulated machine.
+            // Control-only wakeups service save/load/Replay/rewind requests
+            // without advancing the emulated machine.
             if (permission == FrameAdvanceGate.Permission.CONTROL_ONLY) {
                 drawFrame();
                 continue;
@@ -2040,6 +2289,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 break;
             }
             lastExecutedFrameIndex = nativeFrame;
+            captureRewindCheckpointIfNeeded(logicalPlayerOne, logicalPlayerTwo);
             if (frameAdvanceGate.isPaused()) {
                 showStatus("Paused • Frame " + (nativeFrame + 1));
             }
@@ -2261,6 +2511,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void stopCore() {
         running = false;
         frameAdvanceGate.stop();
+        rewindBuffer.clear();
+        rewindRequested = false;
+        rewindPaused = false;
+        rewindInitializationFailed = false;
         Thread loader = loaderThread;
         Thread renderer = renderThread;
         Thread audio = audioThread;
