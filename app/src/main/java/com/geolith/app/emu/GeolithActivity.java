@@ -479,8 +479,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Wait until the game is running before pausing.");
             return;
         }
-        if (replaySeekRequested || replaySeekInProgress) {
-            showStatus("Wait until the Replay reaches the requested frame before resuming.");
+        if (replaySeekRequested || replaySeekInProgress || rewindRequested) {
+            showStatus("Wait until the current rewind or Replay seek finishes.");
             return;
         }
         if (rewindPaused) {
@@ -1741,8 +1741,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
         if (stateOperationPending || playbackCursor != null || replayRecorder.isRecording()
-                || recordStartRequested || playLastRequested) {
-            showStatus("Save states are unavailable during Replay recording or playback.");
+                || recordStartRequested || playLastRequested || rewindRequested) {
+            showStatus("Finish the current Replay or rewind operation before using save states.");
             return;
         }
         stateOperationPending = true;
@@ -1759,8 +1759,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
         if (stateOperationPending || playbackCursor != null || replayRecorder.isRecording()
-                || recordStartRequested || playLastRequested) {
-            showStatus("Save states are unavailable during Replay recording or playback.");
+                || recordStartRequested || playLastRequested || rewindRequested) {
+            showStatus("Finish the current Replay or rewind operation before using save states.");
             return;
         }
 
@@ -1919,6 +1919,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void requestPlayLast() {
+        if (rewindRequested || rewindPaused) {
+            showStatus("Press CONTINUE before starting Replay playback.");
+            return;
+        }
         if (stateOperationPending) {
             showStatus("Finish the save-state operation before starting Replay playback.");
             return;
