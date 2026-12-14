@@ -50,6 +50,20 @@ public final class FrameAdvanceGateTest {
     }
 
     @Test
+    public void rewindPauseCancelsQueuedSingleFrameRequests() {
+        FrameAdvanceGate gate = new FrameAdvanceGate();
+        gate.reset();
+        gate.setPaused(true);
+        assertTrue(gate.requestSingleStep());
+        assertTrue(gate.requestSingleStep());
+
+        gate.pauseAndCancelSteps();
+
+        assertTrue(gate.isPaused());
+        assertEquals(0, gate.getQueuedStepCount());
+    }
+
+    @Test
     public void stoppingReleasesAPausedRenderThread() throws Exception {
         FrameAdvanceGate gate = new FrameAdvanceGate();
         gate.reset();
