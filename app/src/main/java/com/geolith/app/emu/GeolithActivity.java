@@ -1375,9 +1375,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     /** Starts or clears the live rewind ring when the current mode changes. */
     private void syncRewindBufferMode() {
         if (!isRewindModeEligible()) {
-            if (rewindBuffer.isActive()) rewindBuffer.clear();
+            boolean historyWasActive = rewindBuffer.isActive();
+            if (historyWasActive) rewindBuffer.clear();
             rewindInitializationFailed = false;
-            if (!rewindPaused) updateRewindButtons();
+            if (historyWasActive) updateRewindButtons();
             return;
         }
         if (!rewindBuffer.isActive() && !rewindInitializationFailed) {
