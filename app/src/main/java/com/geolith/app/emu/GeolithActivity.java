@@ -1419,8 +1419,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     /** Called only on the emulation thread, at a controlled frame boundary. */
-    private void processRewindRequest() {
-        if (!rewindRequested) return;
+    private boolean processRewindRequest() {
+        if (!rewindRequested) return false;
         rewindRequested = false;
         frameAdvanceGate.setPaused(true);
 
@@ -1430,7 +1430,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             rewindPaused = true;
             showStatus("No earlier checkpoint is available. Press CONTINUE to resume.");
             updateFrameControlButtons();
-            return;
+            return true;
         }
 
         byte[] rollbackState = null;
@@ -1510,6 +1510,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             updateFrameControlButtons();
             updateRewindButtons();
         }
+        return true;
     }
 
     private void continueFromRewind() {
@@ -2241,7 +2242,11 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             processStateRequests();
             processReplayRequests();
             syncRewindBufferMode();
-            processRewindRequest();
+            boolean rewindHandled = processRewindRequest();
+            if (rewindHandled) {
+                drawFrame();
+                continue;
+            }
 
             // Control-only wakeups service save/load/Replay/rewind requests
             // without advancing the emulated machine.
