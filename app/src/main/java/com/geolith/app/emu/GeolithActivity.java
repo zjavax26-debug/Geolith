@@ -105,6 +105,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private volatile boolean rewindRequested;
     private volatile boolean rewindPaused;
     private volatile boolean rewindInitializationFailed;
+    private volatile boolean rewindNativeFrameOffsetKnown;
+    private volatile long rewindNativeFrameOffset;
     private volatile long lastExecutedFrameIndex = -1;
     private final ReplayRecorder replayRecorder = new ReplayRecorder();
     private volatile boolean stateOperationPending;
@@ -1376,7 +1378,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void syncRewindBufferMode() {
         if (!isRewindModeEligible()) {
             boolean historyWasActive = rewindBuffer.isActive();
-            if (historyWasActive) rewindBuffer.clear();
+            if (historyWasActive) {
+                rewindBuffer.clear();
+                rewindNativeFrameOffsetKnown = false;
+            }
             rewindInitializationFailed = false;
             if (historyWasActive) updateRewindButtons();
             return;
@@ -1391,6 +1396,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 float fps = GeolithNative.getFrameRate();
                 if (!(fps > 1.0f && fps < 240.0f)) fps = 59.1856f;
                 rewindBuffer.start(fps, initialState);
+                rewindNativeFrameOffsetKnown = false;
                 showStatus("Rewind ready • rolling 5-second history is being captured");
             } catch (Exception exception) {
                 rewindInitializationFailed = true;
@@ -1473,7 +1479,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             }
 
             rewindBuffer.setCurrentFrame(plan.getTargetFrame());
-            lastExecutedFrameIndex = plan.getTargetFrame() - 1L;
+            lastExecutedFrameIndex = plan.getTargetFrame() - 1L
+                    + (rewindNativeFrameOffsetKnown ? rewindNativeFrameOffset : 0L);
             inputState.releaseAll();
             touchMasks[0] = 0;
             touchMasks[1] = 0;
@@ -1545,8 +1552,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         });
     }
 
-    private void captureRewindCheckpointIfNeeded(int logicalPlayerOne, int logicalPlayerTwo) {
+    private void captureRewindCheckpointIfNeeded(int logicalPlayerOne,
+                                                 int logicalPlayerTwo,
+                                                 long nativeFrame) {
         if (!rewindBuffer.isActive()) return;
+        if (!rewindNativeFrameOffsetKnown) {
+            rewindNativeFrameOffset = nativeFrame - rewindBuffer.getCurrentFrame();
+            rewindNativeFrameOffsetKnown = true;
+        }
         boolean due = rewindBuffer.recordFrame(logicalPlayerOne, logicalPlayerTwo);
         if (!due) return;
 
@@ -1562,6 +1575,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             updateRewindButtons();
         } catch (Exception exception) {
             rewindBuffer.clear();
+            rewindNativeFrameOffsetKnown = false;
             rewindInitializationFailed = true;
             rewindPaused = false;
             showStatus("Rewind disabled after a checkpoint error: " + exception.getMessage());
@@ -1872,6 +1886,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 touchMasks[1] = 0;
                 rewindBuffer.clear();
                 rewindPaused = false;
+                rewindNativeFrameOffsetKnown = false;
                 rewindInitializationFailed = false;
                 audioFlushRequested = true;
                 stateOperationPending = false;
@@ -2039,6 +2054,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void armLoadedReplay(ReplayRecording replay) throws IOException {
         rewindBuffer.clear();
         rewindPaused = false;
+        rewindNativeFrameOffsetKnown = false;
         rewindInitializationFailed = false;
         validateReplayForCurrentGame(replay);
         if (!GeolithNative.unserializeState(replay.getInitialState())) {
@@ -2203,6 +2219,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             rewindBuffer.clear();
             rewindRequested = false;
             rewindPaused = false;
+            rewindNativeFrameOffsetKnown = false;
             rewindInitializationFailed = false;
             lastExecutedFrameIndex = -1;
             coreStarted = true;
@@ -2301,7 +2318,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 break;
             }
             lastExecutedFrameIndex = nativeFrame;
-            captureRewindCheckpointIfNeeded(logicalPlayerOne, logicalPlayerTwo);
+            captureRewindCheckpointIfNeeded(logicalPlayerOne, logicalPlayerTwo, nativeFrame);
             if (frameAdvanceGate.isPaused()) {
                 showStatus("Paused • Frame " + (nativeFrame + 1));
             }
@@ -2526,6 +2543,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         rewindBuffer.clear();
         rewindRequested = false;
         rewindPaused = false;
+        rewindNativeFrameOffsetKnown = false;
         rewindInitializationFailed = false;
         Thread loader = loaderThread;
         Thread renderer = renderThread;
