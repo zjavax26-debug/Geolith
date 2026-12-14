@@ -502,7 +502,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("The game is not running.");
             return;
         }
-        if (stateOperationPending || replaySeekRequested || replaySeekInProgress) {
+        if (stateOperationPending || replaySeekRequested || replaySeekInProgress || rewindRequested) {
             showStatus("Finish the current operation before advancing a frame.");
             return;
         }
@@ -682,11 +682,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             boolean paused = frameAdvanceGate.isPaused();
             boolean seeking = replaySeekRequested || replaySeekInProgress;
             if (pauseButton != null) {
-                pauseButton.setEnabled(active && !seeking && !rewindPaused);
+                pauseButton.setEnabled(active && !seeking && !rewindPaused && !rewindRequested);
                 pauseButton.setText(rewindPaused ? "PAUSED" : (paused ? "RESUME" : "PAUSE"));
             }
             if (frameAdvanceButton != null) {
-                frameAdvanceButton.setEnabled(active && paused && !stateOperationPending && !seeking);
+                frameAdvanceButton.setEnabled(active && paused && !stateOperationPending
+                        && !seeking && !rewindRequested);
             }
             updateTasButtons();
             updateReplayTimeline();
@@ -1889,8 +1890,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
         if (stateOperationPending || playbackCursor != null
-                || replayRecorder.isRecording() || recordStartRequested) {
-            showStatus("Finish the current state operation or Replay before recording.");
+                || replayRecorder.isRecording() || recordStartRequested
+                || rewindRequested || rewindPaused) {
+            showStatus("Press CONTINUE and finish the current operation before recording.");
             return;
         }
         recordStartRequested = true;
