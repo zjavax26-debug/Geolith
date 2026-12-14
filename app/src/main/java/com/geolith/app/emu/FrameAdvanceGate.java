@@ -34,6 +34,14 @@ public final class FrameAdvanceGate {
         notifyAll();
     }
 
+    /** Pauses immediately and cancels queued frame advances, for operations such as rewind. */
+    public synchronized void pauseAndCancelSteps() {
+        if (stopped) return;
+        paused = true;
+        queuedSteps = 0;
+        notifyAll();
+    }
+
     public synchronized boolean requestSingleStep() {
         if (stopped || !paused || queuedSteps >= MAX_QUEUED_STEPS) return false;
         queuedSteps++;
