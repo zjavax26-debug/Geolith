@@ -65,6 +65,15 @@ The current implementation supports full-length Replay, five independent save-st
 - **STEP 1F** is enabled only while paused and grants exactly one native `retro_run()` call per press. Multiple requests can queue up to a bounded limit, and the game remains paused afterwards.
 - Frame Advance works during live gameplay and Replay recording/playback. Save-state and Replay control requests can be serviced while paused without accidentally advancing the game.
 
+## Live Rewind
+
+- Ordinary live gameplay keeps a rolling rewind history of up to five seconds in app memory.
+- The app captures a Geolith save-state checkpoint approximately every 0.5 seconds and stores the exact logical P1/P2 input pair for every intervening frame.
+- Rewind checkpoint memory is capped at 32 MB. If the cap or the device's available history requires it, older checkpoints are discarded and the button shows the actual retained rewind duration.
+- Press **REWIND** to restore the nearest checkpoint and rebuild the selected earlier frame using recorded inputs. Rebuild runs without rendering intermediate frames or playing their audio.
+- Rewind leaves the game paused. Press **CONTINUE** to resume from that point; the later, abandoned input history and checkpoints are discarded.
+- The rewind ring is separate from Replay/TAS and is disabled during Replay recording/playback, TAS branching, and save-state operations.
+
 ## Device verification
 
 Metal Slug and The King of Fighters 2002 have been tested by the user on an Android handset using standard-compatible archives; both ran with correct graphics and no noticeable lag. The native JNI entry points now match the Geolith application package; verify MVS and AES launch again on-device after installing the latest signed APK.
