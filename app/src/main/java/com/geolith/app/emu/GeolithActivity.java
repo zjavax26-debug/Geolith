@@ -1419,7 +1419,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             return;
         }
         rewindRequested = true;
-        frameAdvanceGate.setPaused(true);
+        frameAdvanceGate.pauseAndCancelSteps();
         audioFlushRequested = true;
         updateFrameControlButtons();
         showStatus("Rewinding up to five seconds…");
@@ -1430,7 +1430,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private boolean processRewindRequest() {
         if (!rewindRequested) return false;
         rewindRequested = false;
-        frameAdvanceGate.setPaused(true);
+        frameAdvanceGate.pauseAndCancelSteps();
 
         RewindBuffer.RewindPlan plan = rewindBuffer.createPlan(
                 rewindBuffer.getRequestedRewindFrames());
