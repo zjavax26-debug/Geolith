@@ -21,7 +21,7 @@ public class RewindBufferTest {
         assertNotNull(plan);
         assertEquals(300L, plan.getCheckpointFrame());
         assertEquals(315L, plan.getTargetFrame());
-        assertEquals(300, plan.getCheckpointState()[0] & 0xff);
+        assertEquals(300 & 0xff, plan.getCheckpointState()[0] & 0xff);
 
         int[] inputs = new int[2];
         buffer.readInputs(300, inputs);
