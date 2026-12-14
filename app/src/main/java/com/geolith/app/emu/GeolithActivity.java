@@ -63,6 +63,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private static final int ID_D = ComboSequence.D;
     private static final int ID_START = ComboSequence.START;
     private static final int ID_SELECT = ComboSequence.SELECT;
+    private static final double MIN_REWIND_AVAILABLE_SECONDS = 0.25;
     private static final int ID_UP = ComboSequence.UP;
     private static final int ID_DOWN = ComboSequence.DOWN;
     private static final int ID_LEFT = ComboSequence.LEFT;
@@ -1414,8 +1415,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Rewind is available during ordinary live gameplay, not Replay or TAS.");
             return;
         }
-        if (rewindBuffer.getBufferedFrames() <= 0L) {
-            showStatus("Rewind history is not ready yet. Keep playing for a moment.");
+        if (rewindBuffer.getBufferedSeconds() < MIN_REWIND_AVAILABLE_SECONDS) {
+            showStatus("Rewind needs a little more history. Keep playing for a moment.");
             return;
         }
         rewindRequested = true;
@@ -1541,7 +1542,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 rewindButton.setText(String.format(Locale.US,
                         "REWIND %.1fS", availableSeconds));
                 boolean allowed = coreStarted && running && isRewindModeEligible()
-                        && rewindBuffer.isActive() && rewindBuffer.getBufferedFrames() > 0L
+                        && rewindBuffer.isActive()
+                        && availableSeconds >= MIN_REWIND_AVAILABLE_SECONDS
                         && !rewindRequested;
                 rewindButton.setEnabled(allowed);
             }
