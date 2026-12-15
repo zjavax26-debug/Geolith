@@ -905,6 +905,7 @@ public final class MainActivity extends Activity {
                 if (GeolithNative.findLithogenGame(setId) < 0) {
                     throw new IOException("This set is not in the Lithogen conversion database: " + setId + ".");
                 }
+                // Pass the open SAF descriptor directly; never stage the source ZIP.
                 String result = GeolithNative.convertRomZipToNeo(
                         descriptor.getFd(), temporary.getAbsolutePath(), setId);
                 success = result != null && result.startsWith("OK:");
