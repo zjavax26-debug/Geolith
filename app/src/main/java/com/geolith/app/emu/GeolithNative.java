@@ -74,9 +74,10 @@ public final class GeolithNative {
     private static native String nativeGetGeolithVersion();
     public static boolean startGame(
             String neoPath, String systemDirectory, String saveDirectory,
-            String systemType, String region) {
+            String systemType, String region, int biosFileDescriptor) {
         requireLoaded();
-        return nativeStartGame(neoPath, systemDirectory, saveDirectory, systemType, region);
+        return nativeStartGame(neoPath, systemDirectory, saveDirectory,
+                systemType, region, biosFileDescriptor);
     }
 
     /**
@@ -142,7 +143,7 @@ public final class GeolithNative {
             int zipFileDescriptor, String outputPath, String setName);
     private static native boolean nativeStartGame(
             String neoPath, String systemDirectory, String saveDirectory,
-            String systemType, String region);
+            String systemType, String region, int biosFileDescriptor);
     private static native long nativeRunFrame(int playerOneMask, int playerTwoMask);
     private static native int nativeReadVideo(int[] pixels);
     private static native int nativeGetVideoWidth();
