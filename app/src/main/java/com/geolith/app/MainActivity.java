@@ -961,17 +961,10 @@ public final class MainActivity extends Activity {
             try (java.util.zip.ZipFile zip =
                          new java.util.zip.ZipFile("/proc/self/fd/" + descriptor.getFd())) {
                 if ("mvs".equalsIgnoreCase(systemType)) {
-                    String[] required = {"sp-s2.sp1", "000-lo.lo", "sfix.sfix", "sm1.sm1"};
-                    java.util.HashSet<String> names = new java.util.HashSet<>();
-                    java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
-                    while (entries.hasMoreElements()) {
-                        names.add(entries.nextElement().getName().toLowerCase(Locale.ROOT));
-                    }
-                    for (String member : required) {
-                        if (!names.contains(member)) {
-                            throw new IOException("neogeo.zip is missing the required MVS BIOS member: " + member);
-                        }
-                    }
+                    // Let the Geolith core perform the authoritative BIOS
+                    // filename/CRC checks. It also supports the app's
+                    // CRC-verified alternate BIOS member aliases.
+                    if (zip.size() == 0) throw new IOException("The MVS BIOS ZIP is empty.");
                     return "eu";
                 }
                 boolean eu = false;
