@@ -9,9 +9,12 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,15 +36,14 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
-    private static final int REQUEST_IMPORT_ROM = 1001;
-    private static final int REQUEST_IMPORT_NEO = 1004;
-    private static final int REQUEST_EXPORT_NEO = 1005;
+    private static final int REQUEST_SELECT_ROM_FOLDER = 1008;
     private static final int REQUEST_IMPORT_REPLAY = 1006;
     private static final int REQUEST_EXPORT_REPLAY = 1007;
 
@@ -52,11 +54,15 @@ public final class MainActivity extends Activity {
     private final int accentColor = Color.rgb(100, 190, 150);
 
     private LinearLayout romList;
+    private ScrollView romListScroll;
     private TextView libraryStatus;
-    private Button importButton;
-    private LinearLayout neoList;
-    private Button importNeoButton;
+    private TextView folderStatus;
+    private Button folderButton;
+    private CheckBox rewindToggle;
+    private boolean folderPickerInProgress;
+    private List<RomEntry> currentRomEntries = new ArrayList<>();
     private File pendingNeoExportFile;
+    private Uri pendingNeoFolder;
 
     private LinearLayout replayList;
     private TextView replayLibraryStatus;
@@ -88,45 +94,59 @@ public final class MainActivity extends Activity {
         subtitle.setPadding(0, dp(3), 0, dp(24));
         content.addView(subtitle);
 
-        addSectionTitle(content, "Neo Geo ROM Library");
+        addSectionTitle(content, "ROM & BIOS Folder");
         TextView instructions = new TextView(this);
         instructions.setText(
-                "Import Neo Geo game ZIP archives and the BIOS archive for Arcade (MVS) or Console (AES). Supported ROM sets are converted to Geolith cartridge images automatically.");
+                "Choose one folder containing your Neo Geo game ZIPs and BIOS ZIP. Geolith reads the original files directly and keeps only converted .NEO images in its private library.");
         instructions.setTextColor(secondaryText);
         instructions.setTextSize(14);
-        instructions.setPadding(0, 0, 0, dp(14));
+        instructions.setPadding(0, 0, 0, dp(12));
         content.addView(instructions);
 
-        importButton = createButton("Import ROM ZIP", true);
-        importButton.setOnClickListener(view -> openRomPicker());
-        addButtonTo(content, importButton);
+        folderButton = createButton("Choose ROM folder", true);
+        folderButton.setOnClickListener(view -> openRomFolderPicker());
+        addButtonTo(content, folderButton);
+
+        folderStatus = new TextView(this);
+        folderStatus.setTextColor(secondaryText);
+        folderStatus.setTextSize(12);
+        folderStatus.setPadding(0, dp(8), 0, dp(8));
+        content.addView(folderStatus);
+
+        rewindToggle = new CheckBox(this);
+        rewindToggle.setText("Enable automatic Rewind");
+        rewindToggle.setTextColor(primaryText);
+        rewindToggle.setTextSize(14);
+        rewindToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));
+        boolean rewindEnabled = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
+        rewindToggle.setChecked(rewindEnabled);
+        rewindToggle.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                        .edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked)
+                        .apply());
+        content.addView(rewindToggle);
 
         libraryStatus = new TextView(this);
         libraryStatus.setTextColor(secondaryText);
         libraryStatus.setTextSize(13);
-        libraryStatus.setPadding(0, dp(12), 0, dp(10));
+        libraryStatus.setPadding(0, dp(8), 0, dp(6));
         content.addView(libraryStatus);
 
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
-        content.addView(romList);
-
-        addSectionTitle(content, "Converted ROM Library (.NEO)");
-        TextView neoInstructions = new TextView(this);
-        neoInstructions.setText(
-                "Converted cartridge images are stored here. Import an existing .NEO image or open a converted image directly.");
-        neoInstructions.setTextColor(secondaryText);
-        neoInstructions.setTextSize(13);
-        neoInstructions.setPadding(0, 0, 0, dp(10));
-        content.addView(neoInstructions);
-
-        importNeoButton = createButton("Import .NEO image", false);
-        importNeoButton.setOnClickListener(view -> openNeoPicker());
-        addButtonTo(content, importNeoButton);
-
-        neoList = new LinearLayout(this);
-        neoList.setOrientation(LinearLayout.VERTICAL);
-        content.addView(neoList);
+        romListScroll = new ScrollView(this);
+        romListScroll.setFillViewport(false);
+        romListScroll.setVerticalScrollBarEnabled(true);
+        romListScroll.setScrollbarFadingEnabled(false);
+        romListScroll.setOverScrollMode(ScrollView.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        romListScroll.addView(romList, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams romScrollParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(620));
+        romScrollParams.topMargin = dp(4);
+        content.addView(romListScroll, romScrollParams);
 
         addSectionTitle(content, "Replay & TAS");
         TextView replayInstructions = new TextView(this);
@@ -165,14 +185,21 @@ public final class MainActivity extends Activity {
         scrollView.addView(content);
         setContentView(scrollView);
 
-        refreshRomLibrary();
+        if (getSavedRomFolderUri() == null) {
+            openRomFolderPicker();
+        } else {
+            refreshRomLibrary();
+        }
+        refreshReplayLibrary();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // Refresh the local Replay library when returning from the game.
         refreshReplayLibrary();
+        if (romList != null && !folderPickerInProgress) {
+            refreshRomLibrary();
+        }
     }
 
     private void refreshReplayLibrary() {
