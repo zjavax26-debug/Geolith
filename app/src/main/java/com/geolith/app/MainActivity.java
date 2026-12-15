@@ -220,11 +220,8 @@ public final class MainActivity extends Activity {
         scrollView.addView(content);
         setContentView(scrollView);
 
-        if (getSavedRomFolderUri() == null) {
-            openRomFolderPicker();
-        } else {
-            refreshRomLibrary();
-        }
+        // Show the main screen first; the user opens the folder picker manually.
+        refreshRomLibrary();
         refreshReplayLibrary();
     }
 
@@ -995,24 +992,28 @@ public final class MainActivity extends Activity {
         try (ParcelFileDescriptor descriptor =
                      getContentResolver().openFileDescriptor(biosUri, "r")) {
             if (descriptor == null) throw new IOException("Android could not open the BIOS ZIP.");
-            try (java.util.zip.ZipFile zip =
-                         new java.util.zip.ZipFile("/proc/self/fd/" + descriptor.getFd())) {
+            ParcelFileDescriptor duplicate =
+                    ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                    new ParcelFileDescriptor.AutoCloseInputStream(duplicate))) {
                 if ("mvs".equalsIgnoreCase(systemType)) {
                     // Let the Geolith core perform the authoritative BIOS
-                    // filename/CRC checks. It also supports the app's
-                    // CRC-verified alternate BIOS member aliases.
-                    if (zip.size() == 0) throw new IOException("The MVS BIOS ZIP is empty.");
+                    // filename/CRC checks, including verified alternate names.
+                    if (zip.getNextEntry() == null) {
+                        throw new IOException("The MVS BIOS ZIP is empty or unreadable.");
+                    }
                     return "eu";
                 }
                 boolean eu = false;
                 boolean jp = false;
                 boolean lo = false;
-                java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    String name = entries.nextElement().getName().toLowerCase(Locale.ROOT);
+                java.util.zip.ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    String name = entry.getName().toLowerCase(Locale.ROOT);
                     if (name.equals("neo-epo.bin")) eu = true;
                     else if (name.equals("neo-po.bin")) jp = true;
                     else if (name.equals("000-lo.lo")) lo = true;
+                    zip.closeEntry();
                 }
                 if (!lo || (!eu && !jp)) {
                     throw new IOException("The AES BIOS ZIP needs 000-lo.lo and either neo-epo.bin or neo-po.bin.");
