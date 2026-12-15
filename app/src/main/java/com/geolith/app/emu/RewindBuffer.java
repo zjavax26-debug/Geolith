@@ -123,6 +123,24 @@ public final class RewindBuffer {
         return new RewindPlan(selected.frame, target, selected.state.clone());
     }
 
+    /**
+     * Returns a plan that restores exactly the immediately preceding retained
+     * checkpoint. Repeated REWIND taps therefore step backward checkpoint by
+     * checkpoint while gameplay remains paused.
+     */
+    public synchronized RewindPlan createPreviousCheckpointPlan() {
+        if (!active || currentFrame <= 0L || checkpoints.size() < 2) return null;
+        long oldestInput = Math.max(0L, tipFrame - inputFrameTags.length);
+        Checkpoint previous = null;
+        for (Checkpoint checkpoint : checkpoints) {
+            if (checkpoint.frame < oldestInput) continue;
+            if (checkpoint.frame >= currentFrame) break;
+            previous = checkpoint;
+        }
+        if (previous == null) return null;
+        return new RewindPlan(previous.frame, previous.frame, previous.state.clone());
+    }
+
     /** Reads the logical input pair for a recorded frame into a two-element array. */
     public synchronized void readInputs(long frame, int[] destination) {
         if (destination == null || destination.length < 2) {
