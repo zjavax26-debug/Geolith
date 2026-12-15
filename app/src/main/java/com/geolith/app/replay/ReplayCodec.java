@@ -275,6 +275,50 @@ public final class ReplayCodec {
             }
         }
 
+        return sha256ZipMembers(members);
+    }
+
+    /**
+     * Hashes ZIP members from an already-open stream, allowing SAF documents
+     * to be checked without reopening /proc/self/fd paths or copying the ZIP.
+     * The supplied stream is closed by this method.
+     */
+    public static String sha256ZipContents(InputStream archiveInput) throws IOException {
+        if (archiveInput == null) throw new IOException("BIOS archive stream is unavailable.");
+        java.util.TreeMap<String, byte[]> members = new java.util.TreeMap<>();
+        long totalBytes = 0;
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(archiveInput)) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (entry.isDirectory()) {
+                    zip.closeEntry();
+                    continue;
+                }
+                String name = entry.getName().replace('\\', '/')
+                        .toLowerCase(java.util.Locale.ROOT);
+                if (members.containsKey(name)) {
+                    throw new IOException("BIOS archive contains duplicate member names: " + name);
+                }
+                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                byte[] buffer = new byte[32 * 1024];
+                int count;
+                while ((count = zip.read(buffer)) != -1) {
+                    totalBytes += count;
+                    if (totalBytes > 128L * 1024L * 1024L) {
+                        throw new IOException("BIOS archive expands beyond the supported size.");
+                    }
+                    content.write(buffer, 0, count);
+                }
+                members.put(name, content.toByteArray());
+                zip.closeEntry();
+            }
+        }
+        if (members.isEmpty()) throw new IOException("BIOS archive contains no readable files.");
+        return sha256ZipMembers(members);
+    }
+
+    private static String sha256ZipMembers(java.util.TreeMap<String, byte[]> members)
+            throws IOException {
         MessageDigest digest = newDigest();
         for (java.util.Map.Entry<String, byte[]> member : members.entrySet()) {
             byte[] name = member.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8);
