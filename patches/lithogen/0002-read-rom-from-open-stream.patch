@@ -1,0 +1,166 @@
+diff --git a/src/zipio.c b/src/zipio.c
+--- a/src/zipio.c
++++ b/src/zipio.c
+@@ -51,6 +51,37 @@
+     return zs;
+ }
+ 
++nc_zipset *nc_zipset_open_cfile(FILE *file, uint64_t size, char *err)
++{
++    nc_zipset *zs;
++
++    if (!file || !size) {
++        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "invalid ZIP stream");
++        return NULL;
++    }
++    if (fseek(file, 0, SEEK_SET) != 0) {
++        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "cannot seek ZIP stream");
++        return NULL;
++    }
++
++    zs = (nc_zipset *)calloc(1, sizeof(*zs));
++    if (!zs)
++        return NULL;
++    zs->zips = (mz_zip_archive *)calloc(1, sizeof(mz_zip_archive));
++    if (!zs->zips) {
++        free(zs);
++        return NULL;
++    }
++    if (!mz_zip_reader_init_cfile(&zs->zips[0], file, (mz_uint64)size, 0)) {
++        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "cannot open ZIP stream");
++        free(zs->zips);
++        free(zs);
++        return NULL;
++    }
++    zs->n = 1;
++    return zs;
++}
++
+ void nc_zipset_close(nc_zipset *zs)
+ {
+     size_t i;
+diff --git a/src/lithogen.h b/src/lithogen.h
+--- a/src/lithogen.h
++++ b/src/lithogen.h
+@@ -26,6 +26,7 @@
+ 
+ #include <stddef.h>
+ #include <stdint.h>
++#include <stdio.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -141,6 +142,15 @@
+                                            const lithogen_options *opt,
+                                            lithogen_report *rep);
+ 
++/* Convert from an already-open seekable ZIP stream. The caller retains
++ * ownership of zip_file. Stream input reads only this archive and does not
++ * probe sibling parent or BIOS archives. */
++LITHOGEN_API lithogen_status lithogen_convert_cfile(FILE *zip_file,
++                                           uint64_t zip_size,
++                                           const char *out_path,
++                                           const lithogen_options *opt,
++                                           lithogen_report *rep);
++
+ /* Database queries. */
+ LITHOGEN_API size_t lithogen_game_count(void);
+ LITHOGEN_API int lithogen_game_desc_get(size_t index, lithogen_game_desc *desc);
+diff --git a/src/lithogen_internal.h b/src/lithogen_internal.h
+--- a/src/lithogen_internal.h
++++ b/src/lithogen_internal.h
+@@ -7,6 +7,7 @@
+ 
+ #include <stddef.h>
+ #include <stdint.h>
++#include <stdio.h>
+ 
+ #include "lithogen.h"
+ 
+@@ -96,6 +97,7 @@
+ typedef struct nc_zipset nc_zipset;   /* one or more open zip archives      */
+ 
+ nc_zipset *nc_zipset_open(const char *const *paths, size_t npaths, char *err);
++nc_zipset *nc_zipset_open_cfile(FILE *file, uint64_t size, char *err);
+ void nc_zipset_close(nc_zipset *zs);
+ /* Locate an entry by name (case-insensitive, basename match); if absent,
+  * fall back to CRC32 match.  Returns malloc'd data or NULL. */
+diff --git a/src/lithogen.c b/src/lithogen.c
+--- a/src/lithogen.c
++++ b/src/lithogen.c
+@@ -366,3 +366,75 @@
+     return st;
+ }
+ 
++
++/*
++ * Stream-input variant for Android Storage Access Framework file descriptors.
++ * Unlike the path API, this consumes an already-open FILE and never attempts
++ * to reopen a /proc/self/fd path. The caller owns and closes the FILE.
++ */
++lithogen_status lithogen_convert_cfile(FILE *zip_file, uint64_t zip_size,
++                                      const char *out_path,
++                                      const lithogen_options *opt,
++                                      lithogen_report *rep)
++{
++    char setname[64];
++    nc_zipset *zs = NULL;
++    nc_regions regions;
++    lithogen_report local_rep;
++    int gi;
++    lithogen_status st;
++
++    if (!opt)
++        opt = &default_opts;
++    if (!rep)
++        rep = &local_rep;
++    memset(rep, 0, sizeof(*rep));
++
++    if (!zip_file || zip_size == 0 || (!out_path && !opt->dry_run)) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX, "invalid ZIP stream or output path");
++        return LITHOGEN_ERR_ARGS;
++    }
++    if (!opt->set_name || !opt->set_name[0]) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX,
++                 "stream input requires an explicit set name");
++        return LITHOGEN_ERR_ARGS;
++    }
++
++    snprintf(setname, sizeof(setname), "%s", opt->set_name);
++    gi = lithogen_find_game(setname);
++    if (gi < 0) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX,
++                 "unknown romset '%s' (use --set to name one of the %zu"
++                 " supported sets)", setname, nc_num_games);
++        return LITHOGEN_ERR_UNKNOWN_SET;
++    }
++    if (!nc_recipe_known(nc_games[gi].cart)) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX,
++                 "internal: no recipe for cart '%s'", nc_games[gi].cart);
++        return LITHOGEN_ERR_RECIPE;
++    }
++
++    zs = nc_zipset_open_cfile(zip_file, zip_size, rep->errstr);
++    if (!zs)
++        return LITHOGEN_ERR_ZIP;
++
++    st = (lithogen_status)nc_regions_build(&nc_games[gi], zs, &regions, opt, rep);
++    nc_zipset_close(zs);
++    if (st != LITHOGEN_OK) {
++        nc_regions_free(&regions);
++        return st;
++    }
++
++    if (!opt->dry_run)
++        st = (lithogen_status)nc_recipe_apply(nc_games[gi].cart, &regions,
++                                             rep->errstr);
++    if (st == LITHOGEN_OK && !opt->dry_run) {
++        nc_apply_meta_sizes(&nc_games[gi], &regions, opt);
++        st = (lithogen_status)nc_neo_write(&nc_games[gi], &regions, opt,
++                                          out_path, &rep->ngh, rep->errstr);
++    }
++
++    nc_regions_free(&regions);
++    return st;
++}
++
