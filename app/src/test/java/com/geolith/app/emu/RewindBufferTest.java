@@ -59,6 +59,12 @@ public class RewindBufferTest {
         buffer.setCurrentFrame(third.getTargetFrame());
         third.release();
 
+        RewindBuffer.RewindPlan fourth = buffer.createPreviousCheckpointPlan();
+        assertNotNull(fourth);
+        assertEquals(0L, fourth.getTargetFrame());
+        buffer.setCurrentFrame(fourth.getTargetFrame());
+        fourth.release();
+
         assertFalse(buffer.canStepBackOneCheckpoint());
     }
 
