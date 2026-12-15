@@ -43,9 +43,12 @@ import java.util.List;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
-    private static final int REQUEST_SELECT_ROM_FOLDER = 1008;
+    private static final int REQUEST_IMPORT_ROM = 1001;
+    private static final int REQUEST_IMPORT_NEO = 1004;
+    private static final int REQUEST_EXPORT_NEO = 1005;
     private static final int REQUEST_IMPORT_REPLAY = 1006;
     private static final int REQUEST_EXPORT_REPLAY = 1007;
+    private static final int REQUEST_SELECT_ROM_FOLDER = 1008;
 
     private final int backgroundColor = Color.rgb(17, 21, 29);
     private final int cardColor = Color.rgb(27, 33, 44);
@@ -61,6 +64,11 @@ public final class MainActivity extends Activity {
     private CheckBox rewindToggle;
     private boolean folderPickerInProgress;
     private List<RomEntry> currentRomEntries = new ArrayList<>();
+    // Retained only for legacy helper methods; these controls are no longer
+    // shown because ROMs are discovered from the persisted folder grant.
+    private Button importButton;
+    private LinearLayout neoList;
+    private Button importNeoButton;
     private File pendingNeoExportFile;
     private Uri pendingNeoFolder;
 
