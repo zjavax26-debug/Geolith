@@ -31,7 +31,7 @@ Lithogen is a C99 library that assembles cartridge regions and performs supporte
 
 ### JNI and Android frontend
 
-The JNI bridge initializes Geolith with app-private BIOS/save directories, exposes the frame call, copies XRGB8888 video frames, queues stereo PCM samples, forwards touch input and returns fatal error messages.
+The JNI bridge initializes Geolith with the app's save directory and supplies the selected SAF BIOS ZIP through the core's in-memory BIOS loader; the original BIOS archive is not staged on disk. It exposes the frame call, copies XRGB8888 video frames, queues stereo PCM samples, forwards touch input and returns fatal error messages.
 
 The Java gameplay Activity runs the core at its reported frame rate, draws to a landscape SurfaceView with nearest-neighbour scaling, writes audio through AudioTrack and supplies D-pad/A/B/C/D/Start/Select controls.
 
