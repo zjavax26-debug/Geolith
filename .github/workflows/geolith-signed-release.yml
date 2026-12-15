@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "patches/lithogen/**"
+      - "patches/geolith/**"
       - ".github/workflows/geolith-signed-release.yml"
   workflow_dispatch:
 
