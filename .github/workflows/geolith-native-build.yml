@@ -51,6 +51,9 @@ jobs:
         run: |
           git -C third_party/lithogen apply --check "$GITHUB_WORKSPACE/patches/lithogen/0001-match-unique-rom-extension-stems.patch"
           git -C third_party/lithogen apply "$GITHUB_WORKSPACE/patches/lithogen/0001-match-unique-rom-extension-stems.patch"
+          git -C third_party/lithogen apply --check "$GITHUB_WORKSPACE/patches/lithogen/0002-read-rom-from-open-stream.patch"
+          git -C third_party/lithogen apply "$GITHUB_WORKSPACE/patches/lithogen/0002-read-rom-from-open-stream.patch"
+          grep -q "lithogen_convert_cfile" third_party/lithogen/src/lithogen.c
 
       - name: Apply CRC-verified BIOS member aliases
         run: python3 patches/geolith/apply-crc-verified-bios-aliases.py
