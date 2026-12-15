@@ -8,7 +8,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 - ARM64 only (arm64-v8a).
 - Neo Geo AES/MVS only.
 - Keep the APK small and avoid bundling unrelated runtimes.
-- Preserve imported game and BIOS ZIP files.
+- Read game and BIOS ZIPs directly from one user-selected folder with a persistent Android folder grant; never copy the source archives into the app.
 - Retain legacy .ngcombo.json imports while replacing the old combo concept with full-match Replay and TAS. The `.gg` example is a compact-size reference only, not a format sample for reverse engineering.
 
 ## Components
@@ -17,20 +17,22 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 |---|---|
 | Geolith core | Neo Geo AES/MVS emulation, cartridge boards, video, audio and runtime protection |
 | Lithogen | Builds supported Neo Geo ZIP sets into .NEO cartridge images |
-| Android app | ROM/BIOS library, conversion, MVS/AES selection, BIOS inspection, touch controls and Replay/TAS library |
+| Android app | Persistent SAF ROM/BIOS folder, in-place source access, private converted-image library, MVS/AES launch, touch controls and Replay/TAS library |
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
 | Replay/input layer | Captures and replays both players at the native frame boundary; .ngreplay files contain compressed initial states, delta-encoded inputs and integrity checks |
 
-Geolith consumes .NEO cartridge images rather than raw game ZIPs. The original ZIP is never modified; converted images are stored in the in-app Converted ROM Library. You can open any saved image directly in Geolith, import an existing .NEO file, or export a copy to a location you choose.
+Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected source folder remains the source of truth: game ZIPs and BIOS ZIPs are opened through their Android document descriptors, not copied into the app or cache. Converted .NEO images are stored privately in Geolith until the user exports or deletes them.
 
-## Import and play
+## ROM folder and play
 
-1. Import a supported game ZIP. The filename without .zip identifies the Lithogen recipe, for example mslug.zip or kof2002.zip.
-2. Import neogeo.zip for MVS. AES can use a separate aes.zip, or Geolith can build a private minimal AES archive from neo-epo.bin / neo-po.bin and 000-lo.lo when those members are already inside neogeo.zip.
-3. Tap Convert & Play.
-4. Conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode.
-5. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
-6. Choose MVS or AES after conversion succeeds. The resulting .NEO image remains in the Converted ROM Library, even when you cancel the launch dialog; open it later from that library.
+1. On first launch, choose one folder containing game ZIPs and the BIOS archive(s). Android persists the folder permission until the user changes it.
+2. Geolith lists ZIP files from that folder. neogeo.zip and aes.zip are identified automatically as BIOS archives; they do not need conversion.
+3. Tap a game ZIP name and confirm conversion to .NEO. The original ZIP stays where it is.
+4. Once converted, a green **Ready** label appears next to the ROM name. Tap the name again to launch it. A grey **Ready** label indicates that a game has not been converted yet.
+5. Hold the ROM name to export a copy of its .NEO image or delete that converted image. Deleting the .NEO never deletes the source ZIP.
+6. Each conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
+
+The list is displayed in a bounded, scrollable area, with additional ROMs available by scrolling. The source folder is not copied or cached by Geolith.
 
 The compatibility retry allows some legacy ROM variants to open even when their bytes differ from the reference dump. This can result in incorrect graphics or other differences; it is not a guarantee of full compatibility. Standard reference-matching sets continue to use the strict conversion path.
 
@@ -40,10 +42,10 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 
 ## BIOS
 
-- MVS mode uses neogeo.zip. The Europe path requires sp-s2.sp1, 000-lo.lo, sfix.sfix and sm1.sm1.
-- AES mode uses aes.zip. When it is absent, the app can create a private aes.zip from the AES BIOS members inside neogeo.zip: neo-epo.bin (Europe/export) or neo-po.bin (Japan), plus 000-lo.lo. The original neogeo.zip remains unchanged.
-- The BIOS inspector lists archive members, checks required MVS filenames and shows whether neogeo.zip also contains the members needed to derive an AES BIOS archive.
-- A small set of alternate BIOS names is accepted only when an explicit CRC32 fingerprint matches. Original ZIP contents are never changed.
+- MVS mode opens neogeo.zip directly from the selected folder.
+- AES mode opens aes.zip when present; otherwise Geolith can use neogeo.zip directly when it also contains neo-epo.bin / neo-po.bin and 000-lo.lo.
+- Geolith keeps a file descriptor open for the selected BIOS archive and exposes it to the core through a temporary symbolic link. The BIOS bytes are not copied into app storage or cache.
+- The core performs the authoritative BIOS checks, including its CRC-verified alternate member handling.
 
 ## Replay
 
@@ -70,9 +72,10 @@ The current implementation supports full-length Replay, five independent save-st
 - Ordinary live gameplay keeps a rolling rewind history of up to five seconds in app memory.
 - The app captures a Geolith save-state checkpoint approximately every 0.5 seconds and stores the exact logical P1/P2 input pair for every intervening frame.
 - Rewind checkpoint memory is capped at 32 MB. If the cap or the device's available history requires it, older checkpoints are discarded and the button shows the actual retained rewind duration.
-- Press **REWIND** to restore the nearest checkpoint and rebuild the selected earlier frame using recorded inputs. Rebuild runs without rendering intermediate frames or playing their audio.
-- Rewind leaves the game paused. Press **CONTINUE** to resume from that point; the later, abandoned input history and checkpoints are discarded.
-- The rewind ring is separate from Replay/TAS and is disabled during Replay recording/playback, TAS branching, and save-state operations.
+- Automatic Rewind can be enabled or disabled with the checkbox on the main screen. The preference is saved.
+- Each **REWIND** tap restores exactly one preceding checkpoint (normally 0.5 seconds), and the game remains paused. Additional taps step farther back without resuming.
+- **CONTINUE** resumes from the selected checkpoint and discards the later alternate future.
+- Rebuild does not render intermediate frames or play their audio. The rewind ring is separate from Replay/TAS and is disabled during Replay recording/playback, TAS branching, and save-state operations.
 
 ## Device verification
 
@@ -110,4 +113,4 @@ Additional notices for Musashi, Jolly Good Z80, miniz, Speex, Zstd, libchdr and 
 
 ## Preservation
 
-Geolith does not include ROMs, BIOS files, proprietary executables or game assets. Import only files you are legally entitled to use. The app keeps imported ZIPs local and writes converted images separately.
+Geolith does not include ROMs, BIOS files, proprietary executables or game assets. Select only folders and files you are legally entitled to use. Source ROM and BIOS ZIPs remain in their original folder; only converted .NEO images are stored by the app.
