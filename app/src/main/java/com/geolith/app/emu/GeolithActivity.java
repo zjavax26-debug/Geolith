@@ -2,6 +2,9 @@ package com.geolith.app.emu;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.os.ParcelFileDescriptor;
+import android.net.Uri;
+import android.system.Os;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -50,6 +53,9 @@ import java.util.Locale;
  * from a small native ring buffer by a separate AudioTrack worker thread.
  */
 public final class GeolithActivity extends Activity implements SurfaceHolder.Callback {
+    public static final String PREFS_NAME = "geolith_preferences";
+    public static final String PREF_REWIND_ENABLED = "rewind_enabled";
+    public static final String EXTRA_BIOS_URI = "com.geolith.app.extra.BIOS_URI";
     public static final String EXTRA_NEO_PATH = "com.geolith.app.extra.NEO_PATH";
     public static final String EXTRA_SYSTEM_DIRECTORY = "com.geolith.app.extra.SYSTEM_DIRECTORY";
     public static final String EXTRA_SAVE_DIRECTORY = "com.geolith.app.extra.SAVE_DIRECTORY";
@@ -141,6 +147,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private String saveDirectory;
     private String systemType;
     private String region;
+    private String biosUri;
+    private ParcelFileDescriptor biosDescriptor;
+    private volatile boolean rewindFeatureEnabled;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -152,6 +161,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         systemType = getIntent().getStringExtra(EXTRA_SYSTEM_TYPE);
         region = getIntent().getStringExtra(EXTRA_REGION);
         replayPath = getIntent().getStringExtra(EXTRA_REPLAY_PATH);
+        biosUri = getIntent().getStringExtra(EXTRA_BIOS_URI);
+        rewindFeatureEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(PREF_REWIND_ENABLED, true);
 
         if (systemType == null) systemType = "aes";
         if (region == null) region = "eu";
@@ -1368,7 +1380,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private boolean isRewindModeEligible() {
-        return coreStarted && running
+        return rewindFeatureEnabled && coreStarted && running
                 && playbackCursor == null && activePlaybackReplay == null
                 && !replayRecorder.isRecording() && !recordStartRequested
                 && !recordStopRequested && !playLastRequested
@@ -1378,6 +1390,17 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
     /** Starts or clears the live rewind ring when the current mode changes. */
     private void syncRewindBufferMode() {
+        if (!rewindFeatureEnabled) {
+            if (rewindBuffer.isActive()) rewindBuffer.clear();
+            rewindNativeFrameOffsetKnown = false;
+            rewindInitializationFailed = false;
+            if (rewindPaused) {
+                rewindPaused = false;
+                frameAdvanceGate.setPaused(false);
+            }
+            updateRewindButtons();
+            return;
+        }
         if (!isRewindModeEligible()) {
             boolean historyWasActive = rewindBuffer.isActive();
             if (historyWasActive) {
@@ -2176,6 +2199,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         loaderThread = new Thread(() -> {
             boolean loaded;
             try {
+                prepareBiosDocumentLink();
                 loaded = GeolithNative.startGame(
                         neoPath, systemDirectory, saveDirectory, systemType, region);
             } catch (Exception exception) {
@@ -2541,6 +2565,57 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
     }
 
+    private void prepareBiosDocumentLink() throws IOException {
+        if (biosUri == null || biosUri.trim().isEmpty()) return;
+        File directory = new File(systemDirectory);
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            throw new IOException("Could not create the temporary BIOS link directory.");
+        }
+        File[] oldEntries = directory.listFiles();
+        if (oldEntries != null) {
+            for (File oldEntry : oldEntries) {
+                if (!oldEntry.delete()) {
+                    throw new IOException("Could not clear a previous temporary BIOS link.");
+                }
+            }
+        }
+
+        ParcelFileDescriptor descriptor =
+                getContentResolver().openFileDescriptor(Uri.parse(biosUri), "r");
+        if (descriptor == null) {
+            throw new IOException("Android could not open the BIOS ZIP from the selected ROM folder.");
+        }
+
+        String archiveName = "mvs".equalsIgnoreCase(systemType) ? "neogeo.zip" : "aes.zip";
+        File link = new File(directory, archiveName);
+        try {
+            Os.symlink("/proc/self/fd/" + descriptor.getFd(), link.getAbsolutePath());
+            biosDescriptor = descriptor;
+        } catch (Exception exception) {
+            descriptor.close();
+            throw new IOException("Could not link the BIOS ZIP without copying it: "
+                    + exception.getMessage(), exception);
+        }
+    }
+
+    private void releaseBiosDocumentLink() {
+        ParcelFileDescriptor descriptor = biosDescriptor;
+        biosDescriptor = null;
+        if (systemDirectory != null) {
+            File directory = new File(systemDirectory);
+            File[] entries = directory.listFiles();
+            if (entries != null) {
+                for (File entry : entries) entry.delete();
+            }
+        }
+        if (descriptor != null) {
+            try {
+                descriptor.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
     private void stopCore() {
         running = false;
         frameAdvanceGate.stop();
@@ -2591,6 +2666,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             GeolithNative.stopGame();
             coreStarted = false;
         }
+        releaseBiosDocumentLink();
         synchronized (this) {
             inputState.releaseAll();
             touchMasks[0] = 0;
