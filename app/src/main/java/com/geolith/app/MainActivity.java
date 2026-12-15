@@ -147,6 +147,7 @@ public final class MainActivity extends Activity {
         romListScroll = new ScrollView(this);
         romListScroll.setFillViewport(false);
         romListScroll.setVerticalScrollBarEnabled(true);
+        romListScroll.setNestedScrollingEnabled(true);
         romListScroll.setScrollbarFadingEnabled(false);
         romListScroll.setOverScrollMode(ScrollView.OVER_SCROLL_IF_CONTENT_SCROLLS);
         romListScroll.addView(romList, new ScrollView.LayoutParams(
@@ -663,8 +664,7 @@ public final class MainActivity extends Activity {
         };
         ArrayList<RomEntry> result = new ArrayList<>();
         try (Cursor cursor = getContentResolver().query(
-                childrenUri, projection, null, null,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME + " COLLATE NOCASE")) {
+                childrenUri, projection, null, null, null)) {
             if (cursor == null) throw new IOException("Android could not list the selected ROM folder.");
             int idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
             int nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
@@ -759,6 +759,7 @@ public final class MainActivity extends Activity {
 
     private void addRomRow(RomEntry entry) {
         LinearLayout card = createCard();
+        card.setPadding(dp(12), dp(6), dp(12), dp(6));
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
