@@ -65,7 +65,6 @@ public final class MainActivity extends Activity {
     // Retained only for legacy helper methods; these controls are no longer
     // shown because ROMs are discovered from the persisted folder grant.
     private File pendingNeoExportFile;
-    private Uri pendingNeoFolder;
 
     private LinearLayout replayList;
     private TextView replayLibraryStatus;
@@ -1077,47 +1076,10 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        Uri uri = data.getData();
-        String fileName = queryDisplayName(uri);
-        if (fileName == null) {
-            Toast.makeText(this, "Could not read the selected file name.", Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        fileName = fileName.substring(fileName.lastIndexOf('/') + 1);
-        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".zip")
-                || !fileName.substring(0, fileName.length() - 4)
-                        .matches("(?i)[a-z0-9][a-z0-9_-]*")) {
-            Toast.makeText(this,
-                    "Choose a ZIP named with its Neo Geo set ID, for example mslug.zip.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        // Normalize set archive names; Android file paths are case-sensitive.
-        fileName = fileName.toLowerCase(Locale.ROOT);
-        File target = new File(getRomDirectory(), fileName);
-        if (target.exists()) {
-            final String selectedName = fileName;
-            new AlertDialog.Builder(this)
-                    .setTitle("Replace ROM archive?")
-                    .setMessage(selectedName + " is already in your library. Replace it?")
-                    .setPositiveButton("Replace", (dialog, which) -> copyRomArchive(uri, target))
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        } else {
-            copyRomArchive(uri, target);
-        }
+        return;
     }
 
 
-    /**
-     * Stages BIOS archives under the exact names expected by Geolith.
-     * If aes.zip is absent, a minimal AES archive is derived from the AES BIOS
-     * members already present in neogeo.zip. The source ZIP remains untouched.
-     *
-     * @return the BIOS region selected for the staged archive.
-     */
     private File getSaveDirectory() throws IOException {
         File directory = new File(getFilesDir(), "geolith-saves");
         if (!directory.isDirectory() && !directory.mkdirs()) {
@@ -1138,7 +1100,7 @@ public final class MainActivity extends Activity {
         if (!image.isFile()) {
             Toast.makeText(this, "The .NEO image is no longer available.",
                     Toast.LENGTH_LONG).show();
-            refreshNeoLibrary();
+            refreshRomLibrary();
             return;
         }
         pendingNeoExportFile = image;
