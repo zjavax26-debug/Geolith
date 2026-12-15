@@ -2204,7 +2204,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return;
             }
             if (!loaded) {
-                releaseBiosDocumentLink();
+                releaseBiosDocument();
                 String error = GeolithNative.getLastError();
                 showStatus(error == null || error.isEmpty()
                         ? "Geolith could not load this game or its BIOS."
@@ -2230,7 +2230,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 }
             } catch (Exception exception) {
                 GeolithNative.stopGame();
-                releaseBiosDocumentLink();
+                releaseBiosDocument();
                 showStatus("Replay could not start: " + exception.getMessage());
                 loaderThread = null;
                 return;
@@ -2238,7 +2238,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             if (!surfaceAvailable || isFinishing() || isDestroyed()) {
                 GeolithNative.stopGame();
-                releaseBiosDocumentLink();
+                releaseBiosDocument();
                 loaderThread = null;
                 return;
             }
@@ -2650,7 +2650,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             GeolithNative.stopGame();
             coreStarted = false;
         }
-        releaseBiosDocumentLink();
+        releaseBiosDocument();
         synchronized (this) {
             inputState.releaseAll();
             touchMasks[0] = 0;
