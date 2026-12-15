@@ -1391,6 +1391,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     /** Starts or clears the live rewind ring when the current mode changes. */
     private void syncRewindBufferMode() {
         if (!rewindFeatureEnabled) {
+            boolean changed = rewindBuffer.isActive() || rewindPaused;
             if (rewindBuffer.isActive()) rewindBuffer.clear();
             rewindNativeFrameOffsetKnown = false;
             rewindInitializationFailed = false;
@@ -1398,7 +1399,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 rewindPaused = false;
                 frameAdvanceGate.setPaused(false);
             }
-            updateRewindButtons();
+            if (changed) updateRewindButtons();
             return;
         }
         if (!isRewindModeEligible()) {
@@ -2203,11 +2204,13 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 loaded = GeolithNative.startGame(
                         neoPath, systemDirectory, saveDirectory, systemType, region);
             } catch (Exception exception) {
+                releaseBiosDocumentLink();
                 showStatus("Geolith could not start: " + exception.getMessage());
                 loaderThread = null;
                 return;
             }
             if (!loaded) {
+                releaseBiosDocumentLink();
                 String error = GeolithNative.getLastError();
                 showStatus(error == null || error.isEmpty()
                         ? "Geolith could not load this game or its BIOS."
@@ -2233,6 +2236,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 }
             } catch (Exception exception) {
                 GeolithNative.stopGame();
+                releaseBiosDocumentLink();
                 showStatus("Replay could not start: " + exception.getMessage());
                 loaderThread = null;
                 return;
@@ -2240,6 +2244,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             if (!surfaceAvailable || isFinishing() || isDestroyed()) {
                 GeolithNative.stopGame();
+                releaseBiosDocumentLink();
                 loaderThread = null;
                 return;
             }
