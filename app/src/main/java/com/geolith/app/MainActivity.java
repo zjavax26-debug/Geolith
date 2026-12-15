@@ -143,7 +143,7 @@ public final class MainActivity extends Activity {
         romListScroll.addView(romList, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams romScrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(720));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
         romScrollParams.topMargin = dp(4);
         content.addView(romListScroll, romScrollParams);
 
@@ -694,6 +694,7 @@ public final class MainActivity extends Activity {
             romList.removeAllViews();
             addInfoCard(romList, "Choose a ROM folder",
                     "Android will remember this folder permission until you change it.");
+            setRomListViewportHeight(1);
             return;
         }
 
@@ -719,6 +720,7 @@ public final class MainActivity extends Activity {
                     folderStatus.setText("Saved folder access is unavailable.");
                     libraryStatus.setText(scanError);
                     addInfoCard(romList, "Cannot read ROM folder", scanError);
+                    setRomListViewportHeight(1);
                     return;
                 }
                 currentRomEntries = loaded == null ? new ArrayList<>() : loaded;
@@ -742,14 +744,23 @@ public final class MainActivity extends Activity {
                     addInfoCard(romList, "No ZIP files found",
                             "Place your Neo Geo ROM ZIPs and neogeo.zip / aes.zip in this folder, then refresh.");
                 }
+                setRomListViewportHeight(Math.max(1, currentRomEntries.size()));
             });
         }, "Geolith-ROM-folder-scan");
         worker.start();
     }
 
+    private void setRomListViewportHeight(int itemCount) {
+        if (romListScroll == null) return;
+        int visibleRows = Math.max(1, Math.min(10, itemCount));
+        ViewGroup.LayoutParams params = romListScroll.getLayoutParams();
+        params.height = dp(visibleRows * 64);
+        romListScroll.setLayoutParams(params);
+    }
+
     private void addRomRow(RomEntry entry) {
         LinearLayout card = createCard();
-        card.setPadding(dp(12), dp(6), dp(12), dp(6));
+        card.setPadding(dp(10), dp(4), dp(10), dp(4));
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -759,7 +770,7 @@ public final class MainActivity extends Activity {
         name.setTextColor(primaryText);
         name.setTextSize(15);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        name.setPadding(dp(3), dp(6), dp(8), dp(6));
+        name.setPadding(dp(3), dp(2), dp(8), dp(2));
         header.addView(name, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -807,8 +818,8 @@ public final class MainActivity extends Activity {
                     : "Original ZIP is read directly • tap the name to convert it to .NEO");
         }
         details.setTextColor(secondaryText);
-        details.setTextSize(11);
-        details.setPadding(dp(3), dp(3), dp(3), dp(2));
+        details.setTextSize(10);
+        details.setPadding(dp(3), dp(1), dp(3), 0);
         card.addView(details);
         addCardTo(romList, card);
     }
