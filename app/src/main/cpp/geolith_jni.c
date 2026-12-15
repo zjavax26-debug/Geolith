@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "lithogen.h"
 #include "libretro.h"
@@ -63,21 +65,52 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetGeolithVersion(
 
 JNIEXPORT jstring JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
-        JNIEnv *env, jclass clazz, jstring zip_path, jstring output_path,
+        JNIEnv *env, jclass clazz, jint zip_fd, jstring output_path,
         jstring set_name) {
     (void)clazz;
-    if (zip_path == NULL || output_path == NULL || set_name == NULL) {
-        return (*env)->NewStringUTF(env, "ERROR: ZIP path, output path and set ID are required.");
+    if (zip_fd < 0 || output_path == NULL || set_name == NULL) {
+        return (*env)->NewStringUTF(env,
+                "ERROR: An open ROM ZIP descriptor, output path and set ID are required.");
     }
 
-    const char *zip = (*env)->GetStringUTFChars(env, zip_path, NULL);
     const char *out = (*env)->GetStringUTFChars(env, output_path, NULL);
     const char *set = (*env)->GetStringUTFChars(env, set_name, NULL);
-    if (zip == NULL || out == NULL || set == NULL) {
-        if (zip != NULL) (*env)->ReleaseStringUTFChars(env, zip_path, zip);
+    if (out == NULL || set == NULL) {
         if (out != NULL) (*env)->ReleaseStringUTFChars(env, output_path, out);
         if (set != NULL) (*env)->ReleaseStringUTFChars(env, set_name, set);
-        return (*env)->NewStringUTF(env, "ERROR: Could not read one of the supplied paths.");
+        return (*env)->NewStringUTF(env, "ERROR: Could not read the output path or set ID.");
+    }
+
+    /*
+     * SAF descriptors are already-open file handles. Reopening
+     * /proc/self/fd/<n> with fopen() is not reliable for Android document
+     * providers, so duplicate the descriptor and let Lithogen read the FILE
+     * directly through miniz's cfile interface. The source ZIP is never
+     * copied into app storage or cache.
+     */
+    int owned_fd = dup((int)zip_fd);
+    if (owned_fd < 0) {
+        (*env)->ReleaseStringUTFChars(env, output_path, out);
+        (*env)->ReleaseStringUTFChars(env, set_name, set);
+        return (*env)->NewStringUTF(env, "ERROR: Could not duplicate the opened ROM ZIP descriptor.");
+    }
+
+    struct stat zip_stat;
+    if (fstat(owned_fd, &zip_stat) != 0 || !S_ISREG(zip_stat.st_mode)
+            || zip_stat.st_size <= 0) {
+        close(owned_fd);
+        (*env)->ReleaseStringUTFChars(env, output_path, out);
+        (*env)->ReleaseStringUTFChars(env, set_name, set);
+        return (*env)->NewStringUTF(env,
+                "ERROR: Android did not provide a seekable local ZIP file. Move the ROM ZIP to device storage and choose that folder.");
+    }
+
+    FILE *zip_file = fdopen(owned_fd, "rb");
+    if (zip_file == NULL) {
+        close(owned_fd);
+        (*env)->ReleaseStringUTFChars(env, output_path, out);
+        (*env)->ReleaseStringUTFChars(env, set_name, set);
+        return (*env)->NewStringUTF(env, "ERROR: Could not create a readable stream for the ROM ZIP.");
     }
 
     lithogen_options options;
@@ -88,15 +121,13 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
 
     lithogen_report report;
     memset(&report, 0, sizeof(report));
-    lithogen_status status = lithogen_convert(zip, out, &options, &report);
+    lithogen_status status = lithogen_convert_cfile(
+            zip_file, (uint64_t)zip_stat.st_size, out, &options, &report);
 
     /*
-     * Standard, reference-matching sets pass the strict conversion above.
-     * Some legacy cartridge archives have a valid known set layout but
-     * different ROM fingerprints. Retry only a CRC-only rejection in
-     * non-strict mode; missing ROMs, unknown sets, IO errors and all other
-     * hard failures remain errors. The ZIP is read-only and the fallback
-     * output is kept separate from the source archive.
+     * Preserve the existing compatibility retry: only a CRC-only rejection
+     * is retried with strict CRC checking disabled. The stream API rewinds
+     * the same open descriptor before each read; no source file is copied.
      */
     int usedCompatibilityFallback = 0;
     if (status == LITHOGEN_ERR_CRC && report.crc_mismatches > 0) {
@@ -106,7 +137,8 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
         options.strict_crc = 0;
         options.log = lithogen_silent_log;
         memset(&report, 0, sizeof(report));
-        status = lithogen_convert(zip, out, &options, &report);
+        status = lithogen_convert_cfile(
+                zip_file, (uint64_t)zip_stat.st_size, out, &options, &report);
         usedCompatibilityFallback = status == LITHOGEN_OK;
     }
 
@@ -124,7 +156,7 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
                  report.errstr);
     }
 
-    (*env)->ReleaseStringUTFChars(env, zip_path, zip);
+    fclose(zip_file);
     (*env)->ReleaseStringUTFChars(env, output_path, out);
     (*env)->ReleaseStringUTFChars(env, set_name, set);
     return (*env)->NewStringUTF(env, result);
