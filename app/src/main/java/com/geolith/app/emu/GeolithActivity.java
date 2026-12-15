@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.ParcelFileDescriptor;
 import android.net.Uri;
-import android.system.Os;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -2044,11 +2043,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         if (gameId.isEmpty()) gameId = "neogeo";
         if (gameId.length() > 64) gameId = gameId.substring(0, 64);
         double fps = GeolithNative.getFrameRate();
-        File biosArchive = new File(systemDirectory,
-                "aes".equalsIgnoreCase(systemType) ? "aes.zip" : "neogeo.zip");
         return new ReplayRecording.Metadata(
                 gameId, fileName, ReplayCodec.sha256File(rom),
-                ReplayCodec.sha256ZipContents(biosArchive),
+                sha256SelectedBiosContents(),
                 GeolithNative.getGeolithVersion(), systemType, region, fps);
     }
 
@@ -2061,10 +2058,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 || !metadata.getRegion().equalsIgnoreCase(region)) {
             throw new IOException("Replay BIOS mode or region does not match the selected game session.");
         }
-        File biosArchive = new File(systemDirectory,
-                "aes".equalsIgnoreCase(systemType) ? "aes.zip" : "neogeo.zip");
         if (!metadata.getBiosSha256().equalsIgnoreCase(
-                ReplayCodec.sha256ZipContents(biosArchive))) {
+                sha256SelectedBiosContents())) {
             throw new IOException("Replay was recorded with different BIOS contents.");
         }
         String coreVersion = GeolithNative.getGeolithVersion();
@@ -2198,11 +2193,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         loaderThread = new Thread(() -> {
             boolean loaded;
             try {
-                prepareBiosDocumentLink();
+                openBiosDocumentForCore();
+                int biosFd = biosDescriptor != null ? biosDescriptor.getFd() : -1;
                 loaded = GeolithNative.startGame(
-                        neoPath, systemDirectory, saveDirectory, systemType, region);
+                        neoPath, systemDirectory, saveDirectory, systemType, region, biosFd);
             } catch (Exception exception) {
-                releaseBiosDocumentLink();
+                releaseBiosDocument();
                 showStatus("Geolith could not start: " + exception.getMessage());
                 loaderThread = null;
                 return;
@@ -2568,49 +2564,34 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
     }
 
-    private void prepareBiosDocumentLink() throws IOException {
+    private void openBiosDocumentForCore() throws IOException {
         if (biosUri == null || biosUri.trim().isEmpty()) return;
-        File directory = new File(systemDirectory);
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("Could not create the temporary BIOS link directory.");
-        }
-        File[] oldEntries = directory.listFiles();
-        if (oldEntries != null) {
-            for (File oldEntry : oldEntries) {
-                if (!oldEntry.delete()) {
-                    throw new IOException("Could not clear a previous temporary BIOS link.");
-                }
-            }
-        }
-
         ParcelFileDescriptor descriptor =
                 getContentResolver().openFileDescriptor(Uri.parse(biosUri), "r");
         if (descriptor == null) {
             throw new IOException("Android could not open the BIOS ZIP from the selected ROM folder.");
         }
-
-        String archiveName = "mvs".equalsIgnoreCase(systemType) ? "neogeo.zip" : "aes.zip";
-        File link = new File(directory, archiveName);
-        try {
-            Os.symlink("/proc/self/fd/" + descriptor.getFd(), link.getAbsolutePath());
-            biosDescriptor = descriptor;
-        } catch (Exception exception) {
-            descriptor.close();
-            throw new IOException("Could not link the BIOS ZIP without copying it: "
-                    + exception.getMessage(), exception);
-        }
+        biosDescriptor = descriptor;
     }
 
-    private void releaseBiosDocumentLink() {
+    /*
+     * Replay metadata hashes the ZIP members, not the physical archive bytes.
+     * Duplicate the still-authorized SAF descriptor so hashing does not close
+     * the descriptor retained by the active emulator session.
+     */
+    private String sha256SelectedBiosContents() throws IOException {
+        if (biosDescriptor == null) {
+            throw new IOException("The selected BIOS ZIP is no longer available.");
+        }
+        ParcelFileDescriptor duplicate =
+                ParcelFileDescriptor.dup(biosDescriptor.getFileDescriptor());
+        return ReplayCodec.sha256ZipContents(
+                new ParcelFileDescriptor.AutoCloseInputStream(duplicate));
+    }
+
+    private void releaseBiosDocument() {
         ParcelFileDescriptor descriptor = biosDescriptor;
         biosDescriptor = null;
-        if (systemDirectory != null) {
-            File directory = new File(systemDirectory);
-            File[] entries = directory.listFiles();
-            if (entries != null) {
-                for (File entry : entries) entry.delete();
-            }
-        }
         if (descriptor != null) {
             try {
                 descriptor.close();
