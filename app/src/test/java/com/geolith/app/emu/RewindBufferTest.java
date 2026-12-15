@@ -32,6 +32,37 @@ public class RewindBufferTest {
     }
 
     @Test
+    public void eachRewindStepSelectsExactlyOnePreviousCheckpoint() {
+        RewindBuffer buffer = new RewindBuffer();
+        buffer.start(60.0, new byte[] {0});
+        for (int frame = 0; frame < 120; frame++) {
+            if (buffer.recordFrame(frame, frame)) {
+                buffer.addCheckpoint(new byte[] {(byte) buffer.getCurrentFrame()}, 1L);
+            }
+        }
+
+        RewindBuffer.RewindPlan first = buffer.createPreviousCheckpointPlan();
+        assertNotNull(first);
+        assertEquals(90L, first.getTargetFrame());
+        buffer.setCurrentFrame(first.getTargetFrame());
+        first.release();
+
+        RewindBuffer.RewindPlan second = buffer.createPreviousCheckpointPlan();
+        assertNotNull(second);
+        assertEquals(60L, second.getTargetFrame());
+        buffer.setCurrentFrame(second.getTargetFrame());
+        second.release();
+
+        RewindBuffer.RewindPlan third = buffer.createPreviousCheckpointPlan();
+        assertNotNull(third);
+        assertEquals(30L, third.getTargetFrame());
+        buffer.setCurrentFrame(third.getTargetFrame());
+        third.release();
+
+        assertFalse(buffer.canStepBackOneCheckpoint());
+    }
+
+    @Test
     public void committingARewindDiscardsTheAlternateFuture() {
         RewindBuffer buffer = new RewindBuffer();
         buffer.start(60.0, new byte[] {0});
