@@ -148,7 +148,7 @@ public final class MainActivity extends Activity {
         romListScroll.addView(romList, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams romScrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(620));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(720));
         romScrollParams.topMargin = dp(4);
         content.addView(romListScroll, romScrollParams);
 
