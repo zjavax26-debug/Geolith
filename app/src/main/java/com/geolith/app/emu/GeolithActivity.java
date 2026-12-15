@@ -1548,7 +1548,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void continueFromRewind() {
-        if (!coreStarted || !running || !rewindPaused || stateOperationPending
+        if (!rewindFeatureEnabled || !coreStarted || !running || !rewindPaused || stateOperationPending
                 || rewindRequested || replaySeekRequested || replaySeekInProgress) return;
         rewindBuffer.commitBranch();
         rewindPaused = false;
@@ -1571,7 +1571,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 rewindButton.setEnabled(allowed);
             }
             if (continueButton != null) {
-                continueButton.setEnabled(coreStarted && running
+                continueButton.setEnabled(rewindFeatureEnabled && coreStarted && running
                         && rewindPaused && !rewindRequested && !stateOperationPending
                         && !replaySeekRequested && !replaySeekInProgress);
             }
