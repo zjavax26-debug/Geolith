@@ -6,6 +6,10 @@
 #include <string.h>
 #include <stdarg.h>
 #include <pthread.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include "libretro.h"
 
@@ -210,10 +214,55 @@ static void release_runtime_paths(void) {
     g_save_dir = NULL;
 }
 
+/*
+ * Read an Android Storage Access Framework descriptor into temporary native
+ * memory for the Geolith BIOS ZIP loader. The source document is never staged
+ * in app files or cache. Geolith extracts its BIOS members before this buffer
+ * is freed.
+ */
+static uint8_t *read_bios_document_fd(int fd, size_t *out_size) {
+    if (fd < 0 || !out_size) return NULL;
+    *out_size = 0;
+
+    int owned_fd = dup(fd);
+    if (owned_fd < 0) return NULL;
+
+    struct stat info;
+    if (fstat(owned_fd, &info) != 0 || !S_ISREG(info.st_mode) ||
+            info.st_size <= 0 || (uint64_t)info.st_size > 64u * 1024u * 1024u) {
+        close(owned_fd);
+        return NULL;
+    }
+
+    size_t expected = (size_t)info.st_size;
+    uint8_t *bytes = (uint8_t *)malloc(expected);
+    if (!bytes) {
+        close(owned_fd);
+        return NULL;
+    }
+
+    size_t offset = 0;
+    while (offset < expected) {
+        ssize_t amount = pread(owned_fd, bytes + offset, expected - offset,
+                               (off_t)offset);
+        if (amount < 0 && errno == EINTR) continue;
+        if (amount <= 0) {
+            free(bytes);
+            close(owned_fd);
+            return NULL;
+        }
+        offset += (size_t)amount;
+    }
+
+    close(owned_fd);
+    *out_size = expected;
+    return bytes;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
         JNIEnv *env, jclass clazz, jstring neo_path, jstring system_dir,
-        jstring save_dir, jstring system_type, jstring region) {
+        jstring save_dir, jstring system_type, jstring region, jint bios_fd) {
     (void)clazz;
     if (!neo_path || !system_dir || !save_dir) return JNI_FALSE;
 
@@ -267,6 +316,21 @@ Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
         return JNI_FALSE;
     }
 
+    size_t bios_data_size = 0;
+    uint8_t *bios_data = NULL;
+    if (bios_fd >= 0) {
+        bios_data = read_bios_document_fd(bios_fd, &bios_data_size);
+        if (!bios_data || bios_data_size == 0) {
+            free(bios_data);
+            strncpy(g_last_error,
+                    "Android could not read the selected BIOS ZIP descriptor. Choose a local BIOS ZIP in the selected ROM folder.",
+                    sizeof(g_last_error) - 1);
+            g_last_error[sizeof(g_last_error) - 1] = '\0';
+            release_runtime_paths();
+            return JNI_FALSE;
+        }
+    }
+
     g_last_error[0] = '\0';
     g_input_masks[0] = 0;
     g_input_masks[1] = 0;
@@ -289,6 +353,7 @@ Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
     if (!path) {
         strncpy(g_last_error, "Could not read the converted .NEO image path.",
                 sizeof(g_last_error) - 1);
+        free(bios_data);
         retro_deinit();
         g_initialized = false;
         release_runtime_paths();
@@ -298,7 +363,14 @@ Java_com_geolith_app_emu_GeolithNative_nativeStartGame(
     struct retro_game_info info;
     memset(&info, 0, sizeof(info));
     info.path = path;
+    if (bios_data && bios_data_size > 0) {
+        retro_set_bios_memory(bios_data, bios_data_size);
+    }
     bool loaded = retro_load_game(&info);
+    retro_set_bios_memory(NULL, 0);
+    free(bios_data);
+    bios_data = NULL;
+    bios_data_size = 0;
     (*env)->ReleaseStringUTFChars(env, neo_path, path);
 
     if (!loaded) {
