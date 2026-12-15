@@ -1416,8 +1416,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Rewind is available during ordinary live gameplay, not Replay or TAS.");
             return;
         }
-        if (rewindBuffer.getBufferedSeconds() < MIN_REWIND_AVAILABLE_SECONDS) {
-            showStatus("Rewind needs a little more history. Keep playing for a moment.");
+        if (!rewindBuffer.canStepBackOneCheckpoint()) {
+            showStatus("There is no earlier rewind checkpoint. Press CONTINUE to resume.");
             return;
         }
         rewindRequested = true;
@@ -1434,8 +1434,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         rewindRequested = false;
         frameAdvanceGate.pauseAndCancelSteps();
 
-        RewindBuffer.RewindPlan plan = rewindBuffer.createPlan(
-                rewindBuffer.getRequestedRewindFrames());
+        RewindBuffer.RewindPlan plan = rewindBuffer.createPreviousCheckpointPlan();
         if (plan == null) {
             rewindPaused = true;
             showStatus("No earlier checkpoint is available. Press CONTINUE to resume.");
@@ -1545,7 +1544,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                         "REWIND %.1fS", availableSeconds));
                 boolean allowed = coreStarted && running && isRewindModeEligible()
                         && rewindBuffer.isActive()
-                        && availableSeconds >= MIN_REWIND_AVAILABLE_SECONDS
+                        && rewindBuffer.canStepBackOneCheckpoint()
                         && !rewindRequested;
                 rewindButton.setEnabled(allowed);
             }
