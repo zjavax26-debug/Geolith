@@ -44,7 +44,7 @@ There is no DAT import, ROM-set catalog or DAT asset in the app.
 
 - MVS mode opens neogeo.zip directly from the selected folder.
 - AES mode opens aes.zip when present; otherwise Geolith can use neogeo.zip directly when it also contains neo-epo.bin / neo-po.bin and 000-lo.lo.
-- Geolith keeps a file descriptor open for the selected BIOS archive and exposes it to the core through a temporary symbolic link. The BIOS bytes are not copied into app storage or cache.
+- Geolith keeps the selected BIOS document descriptor open and passes its contents to the core's in-memory BIOS loader. No symbolic link or temporary BIOS archive is created, and the BIOS ZIP is never copied into app storage or cache.
 - The core performs the authoritative BIOS checks, including its CRC-verified alternate member handling.
 
 ## Replay
