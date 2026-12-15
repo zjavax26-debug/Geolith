@@ -50,10 +50,10 @@ diff --git a/src/lithogen.h b/src/lithogen.h
  
  #ifdef __cplusplus
  extern "C" {
-@@ -141,6 +142,15 @@
+@@ -140,6 +141,14 @@
+                                            const char *out_path,
                                             const lithogen_options *opt,
                                             lithogen_report *rep);
- 
 +/* Convert from an already-open seekable ZIP stream. The caller retains
 + * ownership of zip_file. Stream input reads only this archive and does not
 + * probe sibling parent or BIOS archives. */
@@ -62,10 +62,9 @@ diff --git a/src/lithogen.h b/src/lithogen.h
 +                                           const char *out_path,
 +                                           const lithogen_options *opt,
 +                                           lithogen_report *rep);
-+
+ 
  /* Database queries. */
  LITHOGEN_API size_t lithogen_game_count(void);
- LITHOGEN_API int lithogen_game_desc_get(size_t index, lithogen_game_desc *desc);
 diff --git a/src/lithogen_internal.h b/src/lithogen_internal.h
 --- a/src/lithogen_internal.h
 +++ b/src/lithogen_internal.h
@@ -88,10 +87,10 @@ diff --git a/src/lithogen_internal.h b/src/lithogen_internal.h
 diff --git a/src/lithogen.c b/src/lithogen.c
 --- a/src/lithogen.c
 +++ b/src/lithogen.c
-@@ -366,3 +366,75 @@
+@@ -365,3 +365,75 @@
+     nc_regions_free(&regions);
      return st;
  }
- 
 +
 +/*
 + * Stream-input variant for Android Storage Access Framework file descriptors.
