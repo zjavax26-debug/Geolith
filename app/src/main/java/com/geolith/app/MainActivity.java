@@ -16,6 +16,8 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -56,6 +58,7 @@ public final class MainActivity extends Activity {
     private TextView folderStatus;
     private Button folderButton;
     private CheckBox rewindToggle;
+    private RadioGroup systemModeGroup;
     private boolean folderPickerInProgress;
     private List<RomEntry> currentRomEntries = new ArrayList<>();
     // Retained only for legacy helper methods; these controls are no longer
@@ -125,6 +128,39 @@ public final class MainActivity extends Activity {
                         .edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked)
                         .apply());
         content.addView(rewindToggle);
+
+        TextView modeLabel = new TextView(this);
+        modeLabel.setText("Default system mode");
+        modeLabel.setTextColor(secondaryText);
+        modeLabel.setTextSize(12);
+        modeLabel.setPadding(0, dp(8), 0, 0);
+        content.addView(modeLabel);
+
+        systemModeGroup = new RadioGroup(this);
+        systemModeGroup.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton mvsMode = new RadioButton(this);
+        mvsMode.setId(9101);
+        mvsMode.setText("Arcade (MVS)");
+        mvsMode.setTextColor(primaryText);
+        RadioButton aesMode = new RadioButton(this);
+        aesMode.setId(9102);
+        aesMode.setText("Console (AES)");
+        aesMode.setTextColor(primaryText);
+        systemModeGroup.addView(mvsMode, new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        systemModeGroup.addView(aesMode, new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        String savedMode = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getString("system_type", "mvs");
+        systemModeGroup.check("aes".equalsIgnoreCase(savedMode)
+                ? aesMode.getId() : mvsMode.getId());
+        systemModeGroup.setOnCheckedChangeListener((group, checkedId) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                        .edit().putString("system_type",
+                                checkedId == aesMode.getId() ? "aes" : "mvs")
+                        .apply());
+        content.addView(systemModeGroup);
 
         libraryStatus = new TextView(this);
         libraryStatus.setTextColor(secondaryText);
@@ -989,18 +1025,14 @@ public final class MainActivity extends Activity {
     }
 
     private void launchReadyRom(File neoFile) {
-        String systemType = "mvs";
+        String systemType = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getString("system_type", "mvs");
         Uri biosUri;
         String region;
         try {
-            try {
-                biosUri = findBiosUriForSystem("mvs");
-                region = inspectBiosRegion(biosUri, "mvs");
-            } catch (IOException noMvs) {
-                systemType = "aes";
-                biosUri = findBiosUriForSystem("aes");
-                region = inspectBiosRegion(biosUri, "aes");
-            }
+            biosUri = findBiosUriForSystem(systemType);
+            region = inspectBiosRegion(biosUri, systemType);
             launchGeolithGame(neoFile, systemType, biosUri, region);
         } catch (IOException exception) {
             new AlertDialog.Builder(this)
