@@ -594,6 +594,451 @@ public final class MainActivity extends Activity {
         parent.addView(card, params);
     }
 
+    private Uri getSavedRomFolderUri() {
+        String value = getPreferences(MODE_PRIVATE).getString("rom_folder_tree_uri", null);
+        if (value == null || value.trim().isEmpty()) return null;
+        try {
+            return Uri.parse(value);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void openRomFolderPicker() {
+        if (folderPickerInProgress) return;
+        folderPickerInProgress = true;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQUEST_SELECT_ROM_FOLDER);
+        } catch (Exception exception) {
+            folderPickerInProgress = false;
+            Toast.makeText(this, "Could not open the folder picker: "
+                    + exception.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void saveSelectedRomFolder(Uri treeUri, int grantedFlags) throws IOException {
+        if (treeUri == null) throw new IOException("Android returned an empty folder location.");
+        int persistableFlags = grantedFlags
+                & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if ((persistableFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+            persistableFlags |= Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        }
+
+        Uri previous = getSavedRomFolderUri();
+        if (previous != null && !previous.equals(treeUri)) {
+            try {
+                getContentResolver().releasePersistableUriPermission(previous,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+            }
+        }
+        getContentResolver().takePersistableUriPermission(treeUri, persistableFlags);
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("rom_folder_tree_uri", treeUri.toString())
+                .apply();
+    }
+
+    private List<RomEntry> readRomFolder(Uri treeUri) throws IOException {
+        if (treeUri == null) throw new IOException("Choose the folder containing your ROMs and BIOS ZIPs.");
+        String rootDocumentId;
+        try {
+            rootDocumentId = DocumentsContract.getTreeDocumentId(treeUri);
+        } catch (Exception exception) {
+            throw new IOException("The saved ROM folder permission is no longer valid. Choose the folder again.", exception);
+        }
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, rootDocumentId);
+        String[] projection = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        ArrayList<RomEntry> result = new ArrayList<>();
+        try (Cursor cursor = getContentResolver().query(
+                childrenUri, projection, null, null,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME + " COLLATE NOCASE")) {
+            if (cursor == null) throw new IOException("Android could not list the selected ROM folder.");
+            int idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            if (idIndex < 0 || nameIndex < 0) {
+                throw new IOException("The selected folder provider returned incomplete file information.");
+            }
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(nameIndex);
+                if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".zip")) continue;
+                if (mimeIndex >= 0 && DocumentsContract.Document.MIME_TYPE_DIR.equals(
+                        cursor.getString(mimeIndex))) continue;
+                String documentId = cursor.getString(idIndex);
+                if (documentId == null) continue;
+                boolean bios = name.equalsIgnoreCase("neogeo.zip")
+                        || name.equalsIgnoreCase("aes.zip");
+                Uri documentUri = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, documentId);
+                result.add(new RomEntry(name, documentUri, bios));
+            }
+        } catch (SecurityException exception) {
+            throw new IOException("Android no longer grants access to the selected ROM folder. Choose it again.", exception);
+        } catch (IllegalArgumentException exception) {
+            throw new IOException("The selected storage provider cannot list this folder.", exception);
+        }
+        result.sort(Comparator.comparing(entry -> entry.name, String.CASE_INSENSITIVE_ORDER));
+        return result;
+    }
+
+    private void refreshRomLibrary() {
+        if (romList == null || libraryStatus == null) return;
+        Uri treeUri = getSavedRomFolderUri();
+        if (treeUri == null) {
+            currentRomEntries = new ArrayList<>();
+            folderStatus.setText("No folder selected. Choose the folder containing your ROM ZIPs and BIOS.");
+            libraryStatus.setText("ROM folder access is required.");
+            romList.removeAllViews();
+            addInfoCard(romList, "Choose a ROM folder",
+                    "Android will remember this folder permission until you change it.");
+            return;
+        }
+
+        libraryStatus.setText("Scanning ROM folder…");
+        Thread worker = new Thread(() -> {
+            List<RomEntry> entries = null;
+            String error = null;
+            try {
+                entries = readRomFolder(treeUri);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+            }
+            final List<RomEntry> loaded = entries;
+            final String scanError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                romList.removeAllViews();
+                if (scanError != null) {
+                    currentRomEntries = new ArrayList<>();
+                    folderStatus.setText("Saved folder access is unavailable.");
+                    libraryStatus.setText(scanError);
+                    addInfoCard(romList, "Cannot read ROM folder", scanError);
+                    return;
+                }
+                currentRomEntries = loaded == null ? new ArrayList<>() : loaded;
+                String folderName;
+                try {
+                    folderName = DocumentsContract.getTreeDocumentId(treeUri);
+                } catch (Exception ignored) {
+                    folderName = "Selected folder";
+                }
+                folderStatus.setText("Folder access saved • " + folderName);
+                int gameCount = 0;
+                int biosCount = 0;
+                for (RomEntry entry : currentRomEntries) {
+                    if (entry.bios) biosCount++;
+                    else gameCount++;
+                    addRomRow(entry);
+                }
+                libraryStatus.setText(gameCount + " ROM ZIP(s) • " + biosCount
+                        + " BIOS ZIP(s) • Converted images are kept by Geolith");
+                if (currentRomEntries.isEmpty()) {
+                    addInfoCard(romList, "No ZIP files found",
+                            "Place your Neo Geo ROM ZIPs and neogeo.zip / aes.zip in this folder, then refresh.");
+                }
+            });
+        }, "Geolith-ROM-folder-scan");
+        worker.start();
+    }
+
+    private void addRomRow(RomEntry entry) {
+        LinearLayout card = createCard();
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView name = new TextView(this);
+        name.setText(entry.bios ? entry.name + "  •  BIOS" : entry.name);
+        name.setTextColor(primaryText);
+        name.setTextSize(15);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        name.setPadding(dp(3), dp(6), dp(8), dp(6));
+        header.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        File converted = entry.bios ? null : getConvertedFile(entry);
+        if (!entry.bios) {
+            TextView ready = new TextView(this);
+            ready.setText("Ready");
+            ready.setTextSize(12);
+            ready.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            ready.setPadding(dp(9), dp(5), dp(9), dp(5));
+            ready.setBackgroundColor(converted != null && converted.isFile()
+                    ? 0xff245844 : 0xff343b46);
+            ready.setTextColor(converted != null && converted.isFile()
+                    ? 0xffa9f0c9 : 0xff8d98a8);
+            ready.setEnabled(converted != null && converted.isFile());
+            header.addView(ready);
+            name.setClickable(true);
+            name.setFocusable(true);
+            name.setOnClickListener(view -> {
+                File existing = getConvertedFile(entry);
+                if (existing.isFile()) {
+                    launchReadyRom(existing);
+                } else {
+                    confirmRomConversion(entry);
+                }
+            });
+            name.setOnLongClickListener(view -> {
+                File existing = getConvertedFile(entry);
+                if (!existing.isFile()) return false;
+                showConvertedRomActions(entry, existing);
+                return true;
+            });
+        } else {
+            name.setClickable(false);
+            name.setFocusable(false);
+        }
+        card.addView(header);
+
+        TextView details = new TextView(this);
+        if (entry.bios) {
+            details.setText("Used automatically by Geolith • original ZIP stays in this folder");
+        } else {
+            details.setText(converted != null && converted.isFile()
+                    ? "Converted image is stored in Geolith • hold the name for copy/delete"
+                    : "Original ZIP is read directly • tap the name to convert it to .NEO");
+        }
+        details.setTextColor(secondaryText);
+        details.setTextSize(11);
+        details.setPadding(dp(3), dp(3), dp(3), dp(2));
+        card.addView(details);
+        addCardTo(romList, card);
+    }
+
+    private String getRomSetId(RomEntry entry) {
+        String lower = entry.name.toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".zip")) return null;
+        String id = lower.substring(0, lower.length() - 4);
+        return id.matches("[a-z0-9][a-z0-9_-]*") ? id : null;
+    }
+
+    private File getConvertedFile(RomEntry entry) {
+        String setId = getRomSetId(entry);
+        return new File(getConvertedDirectory(), (setId == null ? "invalid_rom" : setId) + ".neo");
+    }
+
+    private void confirmRomConversion(RomEntry entry) {
+        String setId = getRomSetId(entry);
+        if (setId == null) {
+            Toast.makeText(this, "This ZIP filename is not a valid Neo Geo set ID.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Convert ROM to .NEO?")
+                .setMessage("Convert " + entry.name + " and keep the generated .NEO image permanently in Geolith? The original ZIP will not be copied or changed.")
+                .setPositiveButton("Convert", (dialog, which) -> convertRomFromFolder(entry))
+                .setNegativeButton("Not now", (dialog, which) -> refreshRomLibrary())
+                .show();
+    }
+
+    private void convertRomFromFolder(RomEntry entry) {
+        String setId = getRomSetId(entry);
+        if (setId == null) return;
+        libraryStatus.setText("Converting " + entry.name + "…");
+        Thread worker = new Thread(() -> {
+            File temporary = new File(getConvertedDirectory(), setId + ".tmp.neo");
+            File destination = new File(getConvertedDirectory(), setId + ".neo");
+            String error = null;
+            boolean success = false;
+            try (ParcelFileDescriptor descriptor =
+                         getContentResolver().openFileDescriptor(entry.uri, "r")) {
+                if (descriptor == null) throw new IOException("Android could not open " + entry.name + ".");
+                if (!GeolithNative.load()) {
+                    throw new IOException("The Geolith/Lithogen ARM64 native libraries are unavailable.");
+                }
+                if (GeolithNative.findLithogenGame(setId) < 0) {
+                    throw new IOException("This set is not in the Lithogen conversion database: " + setId + ".");
+                }
+                String result = GeolithNative.convertRomZipToNeo(
+                        "/proc/self/fd/" + descriptor.getFd(),
+                        temporary.getAbsolutePath(), setId);
+                success = result != null && result.startsWith("OK:");
+                if (!success) throw new IOException(result == null
+                        ? "Lithogen returned no conversion result." : result);
+                if (!temporary.isFile() || temporary.length() == 0L) {
+                    throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
+                }
+                Files.move(temporary.toPath(), destination.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception exception) {
+                temporary.delete();
+                error = exception.getMessage();
+                if (error == null || error.trim().isEmpty()) {
+                    error = exception.getClass().getSimpleName();
+                }
+                success = false;
+            }
+            final boolean converted = success;
+            final String resultMessage = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                libraryStatus.setText(converted
+                        ? "Ready: " + entry.name + " → " + setId + ".neo"
+                        : "Conversion failed: " + resultMessage);
+                refreshRomLibrary();
+                if (converted) {
+                    Toast.makeText(this, "Converted " + setId + ".neo. Tap the ROM name to play.",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Could not convert ROM")
+                            .setMessage(resultMessage)
+                            .setPositiveButton("OK", null)
+                            .show();
+                }
+            });
+        }, "Geolith-ROM-conversion");
+        worker.start();
+    }
+
+    private void showConvertedRomActions(RomEntry entry, File neoFile) {
+        new AlertDialog.Builder(this)
+                .setTitle(entry.name)
+                .setItems(new String[] {"Save a .NEO copy", "Delete the .NEO image"}, (dialog, which) -> {
+                    if (which == 0) {
+                        beginNeoExport(neoFile);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Delete converted image?")
+                                .setMessage("Delete " + neoFile.getName() + " from Geolith? The original ZIP in your folder will remain untouched.")
+                                .setPositiveButton("Delete", (confirm, choice) -> {
+                                    if (neoFile.delete()) {
+                                        Toast.makeText(this, "Deleted " + neoFile.getName(),
+                                                Toast.LENGTH_SHORT).show();
+                                        refreshRomLibrary();
+                                    } else {
+                                        Toast.makeText(this, "Could not delete the .NEO image.",
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                })
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private Uri findBiosUriForSystem(String systemType) throws IOException {
+        Uri mvs = null;
+        Uri aes = null;
+        for (RomEntry entry : currentRomEntries) {
+            if (entry.name.equalsIgnoreCase("neogeo.zip")) mvs = entry.uri;
+            else if (entry.name.equalsIgnoreCase("aes.zip")) aes = entry.uri;
+        }
+        if ("mvs".equalsIgnoreCase(systemType)) {
+            if (mvs == null) throw new IOException("MVS mode requires neogeo.zip in the selected ROM folder.");
+            return mvs;
+        }
+        if (aes != null) return aes;
+        if (mvs != null) return mvs;
+        throw new IOException("AES mode requires aes.zip, or neogeo.zip with AES BIOS members.");
+    }
+
+    private String inspectBiosRegion(Uri biosUri, String systemType) throws IOException {
+        try (ParcelFileDescriptor descriptor =
+                     getContentResolver().openFileDescriptor(biosUri, "r")) {
+            if (descriptor == null) throw new IOException("Android could not open the BIOS ZIP.");
+            try (java.util.zip.ZipFile zip =
+                         new java.util.zip.ZipFile("/proc/self/fd/" + descriptor.getFd())) {
+                if ("mvs".equalsIgnoreCase(systemType)) {
+                    String[] required = {"sp-s2.sp1", "000-lo.lo", "sfix.sfix", "sm1.sm1"};
+                    java.util.HashSet<String> names = new java.util.HashSet<>();
+                    java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        names.add(entries.nextElement().getName().toLowerCase(Locale.ROOT));
+                    }
+                    for (String member : required) {
+                        if (!names.contains(member)) {
+                            throw new IOException("neogeo.zip is missing the required MVS BIOS member: " + member);
+                        }
+                    }
+                    return "eu";
+                }
+                boolean eu = false;
+                boolean jp = false;
+                boolean lo = false;
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName().toLowerCase(Locale.ROOT);
+                    if (name.equals("neo-epo.bin")) eu = true;
+                    else if (name.equals("neo-po.bin")) jp = true;
+                    else if (name.equals("000-lo.lo")) lo = true;
+                }
+                if (!lo || (!eu && !jp)) {
+                    throw new IOException("The AES BIOS ZIP needs 000-lo.lo and either neo-epo.bin or neo-po.bin.");
+                }
+                return eu ? "eu" : "jp";
+            }
+        } catch (SecurityException exception) {
+            throw new IOException("Android no longer grants access to the BIOS ZIP.", exception);
+        }
+    }
+
+    private void launchReadyRom(File neoFile) {
+        String systemType = "mvs";
+        Uri biosUri;
+        String region;
+        try {
+            try {
+                biosUri = findBiosUriForSystem("mvs");
+                region = inspectBiosRegion(biosUri, "mvs");
+            } catch (IOException noMvs) {
+                systemType = "aes";
+                biosUri = findBiosUriForSystem("aes");
+                region = inspectBiosRegion(biosUri, "aes");
+            }
+            launchGeolithGame(neoFile, systemType, biosUri, region);
+        } catch (IOException exception) {
+            new AlertDialog.Builder(this)
+                    .setTitle("BIOS unavailable")
+                    .setMessage(exception.getMessage())
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
+    }
+
+    private void launchGeolithGame(File neoFile, String systemType,
+                                   Uri biosUri, String region) throws IOException {
+        File saveDirectory = getSaveDirectory();
+        File biosLinkDirectory = new File(getCacheDir(), "geolith-live-bios");
+
+        Intent intent = new Intent(this, GeolithActivity.class);
+        intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, neoFile.getAbsolutePath());
+        intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY, biosLinkDirectory.getAbsolutePath());
+        intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY, saveDirectory.getAbsolutePath());
+        intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, systemType);
+        intent.putExtra(GeolithActivity.EXTRA_REGION, region);
+        intent.putExtra(GeolithActivity.EXTRA_BIOS_URI, biosUri.toString());
+        startActivity(intent);
+    }
+
+    private static final class RomEntry {
+        final String name;
+        final Uri uri;
+        final boolean bios;
+
+        RomEntry(String name, Uri uri, boolean bios) {
+            this.name = name;
+            this.uri = uri;
+            this.bios = bios;
+        }
+    }
+
     private void openRomPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
