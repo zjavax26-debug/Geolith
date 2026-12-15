@@ -55,9 +55,9 @@ public final class GeolithNative {
      * Original ZIP data is never modified.
      */
     public static String convertRomZipToNeo(
-            String zipPath, String outputPath, String setId) {
+            int zipFileDescriptor, String outputPath, String setId) {
         requireLoaded();
-        return nativeConvertRomZipToNeo(zipPath, outputPath, setId);
+        return nativeConvertRomZipToNeo(zipFileDescriptor, outputPath, setId);
     }
 
     private static void requireLoaded() {
@@ -139,7 +139,7 @@ public final class GeolithNative {
     }
 
     private static native String nativeConvertRomZipToNeo(
-            String zipPath, String outputPath, String setName);
+            int zipFileDescriptor, String outputPath, String setName);
     private static native boolean nativeStartGame(
             String neoPath, String systemDirectory, String saveDirectory,
             String systemType, String region);
