@@ -184,6 +184,17 @@ public final class RewindBuffer {
         return Math.max(0L, currentFrame - oldestRestorableFrameInternal());
     }
 
+    public synchronized boolean canStepBackOneCheckpoint() {
+        if (!active || currentFrame <= 0L || checkpoints.size() < 2) return false;
+        long oldestInput = Math.max(0L, tipFrame - inputFrameTags.length);
+        for (Checkpoint checkpoint : checkpoints) {
+            if (checkpoint.frame < oldestInput) continue;
+            if (checkpoint.frame < currentFrame) return true;
+            break;
+        }
+        return false;
+    }
+
     public synchronized double getBufferedSeconds() {
         if (!active || frameRateHz <= 0.0) return 0.0;
         return Math.min(MAX_HISTORY_SECONDS, getBufferedFrames() / frameRateHz);
