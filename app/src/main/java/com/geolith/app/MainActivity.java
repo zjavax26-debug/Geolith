@@ -338,15 +338,17 @@ public final class MainActivity extends Activity {
                 Toast.LENGTH_SHORT).show();
         Thread worker = new Thread(() -> {
             File rom = null;
+            Uri bios = null;
             String preparedRegion = null;
             String error = null;
             try {
                 ReplayRecording.Metadata metadata = replay.getMetadata();
                 rom = findRomForReplay(metadata);
-                preparedRegion = prepareGeolithSystemDirectory(metadata.getSystemType());
+                bios = findBiosUriForSystem(metadata.getSystemType());
+                preparedRegion = inspectBiosRegion(bios, metadata.getSystemType());
                 if (!preparedRegion.equalsIgnoreCase(metadata.getRegion())) {
                     throw new IOException("Replay requires BIOS region " + metadata.getRegion()
-                            + ", but the available BIOS resolves to " + preparedRegion + ".");
+                            + ", but the selected BIOS resolves to " + preparedRegion + ".");
                 }
                 getSaveDirectory();
             } catch (Exception exception) {
@@ -357,6 +359,7 @@ public final class MainActivity extends Activity {
             }
 
             final File matchedRom = rom;
+            final Uri matchedBios = bios;
             final String resolvedRegion = preparedRegion;
             final String launchError = error;
             runOnUiThread(() -> {
@@ -373,11 +376,12 @@ public final class MainActivity extends Activity {
                 Intent intent = new Intent(this, GeolithActivity.class);
                 intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, matchedRom.getAbsolutePath());
                 intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY,
-                        new File(getFilesDir(), "geolith-system").getAbsolutePath());
+                        new File(getCacheDir(), "geolith-live-bios").getAbsolutePath());
                 intent.putExtra(GeolithActivity.EXTRA_SAVE_DIRECTORY,
                         new File(getFilesDir(), "geolith-saves").getAbsolutePath());
                 intent.putExtra(GeolithActivity.EXTRA_SYSTEM_TYPE, metadata.getSystemType());
                 intent.putExtra(GeolithActivity.EXTRA_REGION, resolvedRegion);
+                intent.putExtra(GeolithActivity.EXTRA_BIOS_URI, matchedBios.toString());
                 intent.putExtra(GeolithActivity.EXTRA_REPLAY_PATH, replayFile.getAbsolutePath());
                 startActivity(intent);
             });
@@ -1054,6 +1058,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_SELECT_ROM_FOLDER) {
+            folderPickerInProgress = false;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try {
+                    saveSelectedRomFolder(data.getData(), data.getFlags());
+                    refreshRomLibrary();
+                } catch (Exception exception) {
+                    Toast.makeText(this, "Could not remember this folder: "
+                            + exception.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            } else if (getSavedRomFolderUri() == null) {
+                folderStatus.setText("No ROM folder selected. Choose a folder to use Geolith.");
+            }
+            return;
+        }
 
         if (requestCode == REQUEST_IMPORT_REPLAY) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
