@@ -906,8 +906,7 @@ public final class MainActivity extends Activity {
                     throw new IOException("This set is not in the Lithogen conversion database: " + setId + ".");
                 }
                 String result = GeolithNative.convertRomZipToNeo(
-                        "/proc/self/fd/" + descriptor.getFd(),
-                        temporary.getAbsolutePath(), setId);
+                        descriptor.getFd(), temporary.getAbsolutePath(), setId);
                 success = result != null && result.startsWith("OK:");
                 if (!success) throw new IOException(result == null
                         ? "Lithogen returned no conversion result." : result);
