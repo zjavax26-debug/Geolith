@@ -57,6 +57,8 @@ jobs:
 
       - name: Apply CRC-verified BIOS member aliases
         run: python3 patches/geolith/apply-crc-verified-bios-aliases.py
+      - name: Enable in-memory BIOS loading for SAF descriptors
+        run: python3 patches/geolith/apply-bios-from-memory.py
 
       - name: Build Geolith ARM64 Android core
         run: |
