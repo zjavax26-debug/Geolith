@@ -362,7 +362,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         LinearLayout rewindRow = new LinearLayout(this);
         rewindRow.setOrientation(LinearLayout.HORIZONTAL);
         rewindRow.setGravity(Gravity.CENTER);
-        rewindButton = makeButton("REWIND 0.0S");
+        rewindButton = makeButton("REWIND STEP");
         continueButton = makeButton("CONTINUE");
         LinearLayout.LayoutParams rewindParams = new LinearLayout.LayoutParams(
                 dp(112), dp(36));
@@ -1448,7 +1448,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         frameAdvanceGate.pauseAndCancelSteps();
         audioFlushRequested = true;
         updateFrameControlButtons();
-        showStatus("Rewinding up to five seconds…");
+        showStatus("Rewinding to the previous saved checkpoint…");
         wakeRenderLoopForControl();
     }
 
@@ -1562,10 +1562,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void updateRewindButtons() {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
-            double availableSeconds = rewindBuffer.getBufferedSeconds();
             if (rewindButton != null) {
-                rewindButton.setText(String.format(Locale.US,
-                        "REWIND %.1fS", availableSeconds));
+                rewindButton.setText("REWIND STEP");
                 boolean allowed = coreStarted && running && isRewindModeEligible()
                         && rewindBuffer.isActive()
                         && rewindBuffer.canStepBackOneCheckpoint()
