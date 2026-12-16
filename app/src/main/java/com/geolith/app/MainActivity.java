@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
     private TextView neoBackgroundStatus;
 
     private FrameLayout neoRoot;
-    private ImageView neoBackgroundImage;
+    private NeoLithBackgroundView neoBackgroundImage;
     private ImageView neoPreviewImage;
     private TextView neoPreviewPlaceholder;
     private TextView neoGameListHeading;
@@ -485,7 +485,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showMainThemePicker() {
-        String[] themes = {"Default", "NeoRAGEx"};
+        String[] themes = {"Default", "NeoLith"};
         int selected = "neoragex".equals(selectedMainTheme) ? 1 : 0;
         new AlertDialog.Builder(this)
                 .setTitle("THEME")
@@ -534,9 +534,9 @@ public final class MainActivity extends Activity {
         updateNeoThemeAssetLabels();
 
         neoRagexConfigDialog = new AlertDialog.Builder(this)
-                .setTitle("NEORAGEX SETUP")
+                .setTitle("NEOLITH SETUP")
                 .setView(content)
-                .setPositiveButton("USE NEORAGEX", null)
+                .setPositiveButton("USE NEOLITH", null)
                 .setNegativeButton("CANCEL", (dialog, which) -> {
                     neoRagexConfigDialog = null;
                     neoPreviewsStatus = null;
@@ -581,8 +581,9 @@ public final class MainActivity extends Activity {
         neoRoot = new FrameLayout(this);
         neoRoot.setBackgroundColor(Color.rgb(2, 5, 22));
 
-        neoBackgroundImage = new ImageView(this);
-        neoBackgroundImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        int pageWidth = getResources().getDisplayMetrics().widthPixels;
+        neoBackgroundImage = new NeoLithBackgroundView(this);
+        neoBackgroundImage.setPageWidth(pageWidth);
         neoRoot.addView(neoBackgroundImage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -599,7 +600,6 @@ public final class MainActivity extends Activity {
         neoPager.setVerticalScrollBarEnabled(false);
         neoPager.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
-        int pageWidth = getResources().getDisplayMetrics().widthPixels;
         LinearLayout pages = new LinearLayout(this);
         pages.setOrientation(LinearLayout.HORIZONTAL);
         pages.setLayoutParams(new ViewGroup.LayoutParams(
@@ -621,7 +621,7 @@ public final class MainActivity extends Activity {
 
         setContentView(neoRoot);
         loadNeoRagexBackground();
-        addNeoEvent("NEORAGEX theme started");
+        addNeoEvent("NEOLITH theme started");
         neoPager.post(() -> {
             if (neoPager != null) neoPager.scrollTo(0, 0);
             if (playStartupIntro && neoRoot != null) {
@@ -833,16 +833,10 @@ public final class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(14), dp(10), dp(14), dp(8));
 
+        // Keep only the overflow menu in this header. Page navigation is
+        // already available at the bottom and by horizontal swipe.
         LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        Button back = neoButton("← GAMES", false);
-        back.setOnClickListener(view -> setNeoPage(0));
-        header.addView(back, new LinearLayout.LayoutParams(
-                dp(112), dp(42)));
-        TextView title = neoLabel("OPTIONS", 20, true);
-        title.setGravity(Gravity.CENTER);
-        header.addView(title, new LinearLayout.LayoutParams(
-                0, dp(42), 1f));
+        header.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         Button menu = neoButton("⋮", false);
         menu.setTextSize(24);
         menu.setOnClickListener(view -> showMainMenu(menu));
@@ -1074,7 +1068,7 @@ public final class MainActivity extends Activity {
         Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
         long request = ++neoBackgroundRequestId;
         if (uri == null) {
-            if (neoBackgroundImage != null) neoBackgroundImage.setImageDrawable(null);
+            if (neoBackgroundImage != null) neoBackgroundImage.setBitmap(null);
             return;
         }
         Thread worker = new Thread(() -> {
@@ -1094,13 +1088,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (result != null) {
-                    Bitmap previous = neoBackgroundImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
-                            ? ((android.graphics.drawable.BitmapDrawable) neoBackgroundImage.getDrawable()).getBitmap()
-                            : null;
-                    neoBackgroundImage.setImageBitmap(result);
-                    if (previous != null && previous != result && !previous.isRecycled()) {
-                        previous.recycle();
-                    }
+                    neoBackgroundImage.setBitmap(result);
                     addNeoEvent("Background loaded");
                 } else {
                     addNeoEvent("Background could not load: " + (loadError == null ? "unknown error" : loadError));
@@ -1229,6 +1217,64 @@ public final class MainActivity extends Activity {
         return sample;
     }
 
+    private final class NeoLithBackgroundView extends View {
+        private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG
+                | Paint.DITHER_FLAG);
+        private final RectF destination = new RectF();
+        private Bitmap bitmap;
+        private int pageWidth;
+        private int pageScroll;
+
+        NeoLithBackgroundView(android.content.Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+
+        void setPageWidth(int width) {
+            pageWidth = Math.max(1, width);
+            invalidate();
+        }
+
+        void setPageScroll(int scrollX, int width) {
+            if (width > 0) pageWidth = width;
+            pageScroll = Math.max(0, scrollX);
+            invalidate();
+        }
+
+        void setBitmap(Bitmap next) {
+            Bitmap previous = bitmap;
+            bitmap = next;
+            invalidate();
+            if (previous != null && previous != next && !previous.isRecycled()) {
+                previous.recycle();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            canvas.drawColor(Color.rgb(2, 5, 22));
+            Bitmap current = bitmap;
+            if (current == null || current.isRecycled()
+                    || getWidth() <= 0 || getHeight() <= 0) {
+                return;
+            }
+
+            // Treat the two pages as one wide canvas. Center-crop the selected
+            // image across that canvas, then reveal its next section as OPTIONS
+            // slides into view. Landscape images therefore behave like a panorama.
+            float virtualWidth = Math.max(getWidth() * 2f, pageWidth * 2f);
+            float scale = Math.max(virtualWidth / current.getWidth(),
+                    getHeight() / (float) current.getHeight());
+            float drawnWidth = current.getWidth() * scale;
+            float drawnHeight = current.getHeight() * scale;
+            float left = (virtualWidth - drawnWidth) * 0.5f - pageScroll;
+            float top = (getHeight() - drawnHeight) * 0.5f;
+            destination.set(left, top, left + drawnWidth, top + drawnHeight);
+            canvas.drawBitmap(current, null, destination, imagePaint);
+        }
+    }
+
     private final class NeoRagexPager extends HorizontalScrollView {
         private float downX;
         private float downY;
@@ -1245,6 +1291,14 @@ public final class MainActivity extends Activity {
 
         int getPageWidth() {
             return pageWidth;
+        }
+
+        @Override
+        protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
+            super.onScrollChanged(left, top, oldLeft, oldTop);
+            if (neoBackgroundImage != null) {
+                neoBackgroundImage.setPageScroll(left, pageWidth);
+            }
         }
 
         @Override
@@ -1391,7 +1445,7 @@ public final class MainActivity extends Activity {
             boolean webpName = lowerName.endsWith(".webp");
             boolean webpMime = "image/webp".equalsIgnoreCase(mimeType);
             if (!webpName && !webpMime) {
-                throw new IOException("Choose a WebP image for the NeoRAGEx background.");
+                throw new IOException("Choose a WebP image for the NeoLith background.");
             }
             validateWebpImage(uri);
             preferenceKey = PREF_NEO_BACKGROUND_URI;
@@ -2315,6 +2369,27 @@ public final class MainActivity extends Activity {
         row.setAlpha(converting ? 0.65f : 1f);
         row.setMinHeight(dp(34));
         row.setOnClickListener(view -> {
+            if (selected) {
+                if (converting) {
+                    Toast.makeText(this, "This game is already being converted.",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                File currentImage = getConvertedFile(game);
+                if (currentImage.isFile()) {
+                    addNeoEvent("Launching " + game.title);
+                    launchReadyRom(currentImage);
+                } else if (source != null) {
+                    addNeoEvent("Converting " + game.title);
+                    convertRomFromFolder(game, source);
+                } else {
+                    Toast.makeText(this, "The ROM ZIP for this game is not available.",
+                            Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+
+            neoSelectedGame = game;
             loadNeoPreview(game);
             renderNeoRagexCatalog();
             addNeoEvent("Selected " + game.title);
@@ -2816,6 +2891,19 @@ public final class MainActivity extends Activity {
         if (neoIntroAnimator != null) {
             neoIntroAnimator.cancel();
             neoIntroAnimator = null;
+        }
+        if (neoBackgroundImage != null) {
+            neoBackgroundImage.setBitmap(null);
+            neoBackgroundImage = null;
+        }
+        if (neoPreviewImage != null) {
+            if (neoPreviewImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+                Bitmap preview = ((android.graphics.drawable.BitmapDrawable)
+                        neoPreviewImage.getDrawable()).getBitmap();
+                neoPreviewImage.setImageDrawable(null);
+                if (preview != null && !preview.isRecycled()) preview.recycle();
+            }
+            neoPreviewImage = null;
         }
         super.onDestroy();
     }
