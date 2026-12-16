@@ -26,19 +26,17 @@ Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected s
 ## ROM folder and play
 
 1. On first launch, choose one folder containing game ZIPs and the BIOS archive(s). Android persists the folder permission until the user changes it.
-2. Geolith lists ZIP files from that folder. neogeo.zip and aes.zip are identified automatically as BIOS archives; they do not need conversion.
-3. Tap a game ZIP name and confirm conversion to .NEO. The original ZIP stays where it is.
-4. Once converted, a green **Ready** label appears next to the ROM name. Tap the name again to launch it. A grey **Ready** label indicates that a game has not been converted yet.
-5. Hold the ROM name to export a copy of its .NEO image or delete that converted image. Deleting the .NEO never deletes the source ZIP.
-6. Each conversion first checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures.
+2. The app displays the complete 282-set catalog embedded in the pinned Lithogen database. Game rows use their catalog titles rather than ZIP filenames; supported AES variants, prototypes and bootleg/hack sets are included.
+3. A game name is enabled when its matching `.zip` archive exists in the selected folder or its converted `.NEO` image is already stored by Geolith. Games with neither are shown disabled.
+4. Tap an enabled game. If its `.NEO` image already exists, Geolith starts it immediately. Otherwise Geolith converts the matching ZIP and automatically launches the game after a successful conversion; a brief toast reports the conversion.
+5. Hold a converted game name to export a copy of its `.NEO` image or delete the converted image. Deleting the `.NEO` never deletes the source ZIP.
+6. Parent-set and `neogeo.zip` archives are opened directly from the selected folder when a conversion needs them. The original ZIP files are never copied or changed.
 
-The list is displayed in a bounded, scrollable area, with additional ROMs available by scrolling. The source folder is not copied or cached by Geolith.
+The catalog is searchable and displayed in a bounded, scrollable list. Only ten rows are visible at once. `neogeo.zip` and `aes.zip` are detected separately as BIOS archives and are not shown as games.
 
-The compatibility retry allows some legacy ROM variants to open even when their bytes differ from the reference dump. This can result in incorrect graphics or other differences; it is not a guarantee of full compatibility. Standard reference-matching sets continue to use the strict conversion path.
+Each conversion checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures. The compatibility retry allows some legacy variants to open when their bytes differ from the reference dump; this can result in incorrect graphics or other differences and is not a guarantee of full compatibility.
 
-The ZIP reader accepts a different extension only when the member basename is unique and matches a recipe name. Ambiguous names and missing required members are not guessed.
-
-There is no DAT import, ROM-set catalog or DAT asset in the app.
+There is no DAT import step: the supported game catalog and its conversion recipes are included with Lithogen. ROMs are identified by their catalog set IDs; ZIP members with unrelated filenames or extensions are not guessed.
 
 ## BIOS
 
