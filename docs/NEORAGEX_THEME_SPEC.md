@@ -1,8 +1,14 @@
 # NeoRAGEx-inspired theme specification
 
-Status: approved design specification; implementation has not started.
+Status: approved design. Phase 1 is implemented: the main THEME selector, the NeoRAGEx asset setup window, and persistent SAF selection for the previews ZIP and background WebP. The two-page NeoRAGEx layout, preview rendering, and startup animation are still pending.
 
 This document records the agreed design for a third Geolith presentation theme inspired by the visual layout of NeoRAGEx PC. It is a visual recreation only: Geolith will keep its own Android UI, game catalog, ROM conversion, emulation, Replay/TAS and input code. Do not import NeoRAGEx PC code or bundle its original assets.
+
+## Implementation status
+
+- **Phase 1 — implemented:** main THEME selector (Default / NeoRAGEx), NeoRAGEx setup dialog, separate Default-only Skin and Mode menu entries, validation and persistent SAF read permissions for the preview ZIP and background WebP.
+- **Still pending:** NeoRAGEx GAMES/OPTIONS pages, selected-game preview rendering, background rendering, horizontal navigation, and the one-time GAMES-page startup border animation.
+- Until those remaining steps are implemented, choosing NeoRAGEx saves the theme choice and assets but retains the existing home layout as a temporary safe fallback.
 
 ## 1. Theme selection and ownership
 
@@ -19,7 +25,7 @@ When the user selects **NeoRAGEx**, open a second configuration window with exac
 
 The configuration window should show the selected filenames and an Apply/Use Theme action. Keep the previously selected files when the window is reopened. The user can change either file independently. Returning to **Default** is always possible from the THEME selector.
 
-The overflow menu's **Skin** and **Mode** options apply only while **Default** is active. They must not recolor, restyle or otherwise affect NeoRAGEx. The Mode values for Default are Auto (follow Android's system appearance), Light and Dark.
+The overflow menu's **Skin** and **Mode** options are separate and appear only while **Default** is selected. They must not recolor, restyle or otherwise affect NeoRAGEx. The Mode values for Default are Auto (follow Android's system appearance), Light and Dark.
 
 Persist the main theme, Default skin, Default mode, preview ZIP URI and background URI separately. Use Android's Storage Access Framework and persist read permission for the two selected files. Do not force the user to reselect them on every launch.
 
