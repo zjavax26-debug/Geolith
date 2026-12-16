@@ -3,6 +3,7 @@ package com.geolith.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -17,13 +18,13 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -55,20 +56,30 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_REPLAY = 1007;
     private static final int REQUEST_SELECT_ROM_FOLDER = 1008;
 
-    private final int backgroundColor = Color.rgb(17, 21, 29);
-    private final int cardColor = Color.rgb(27, 33, 44);
-    private final int primaryText = Color.rgb(242, 245, 250);
-    private final int secondaryText = Color.rgb(166, 178, 196);
-    private final int accentColor = Color.rgb(100, 190, 150);
+    private static final String PREF_UI_SKIN = "ui_skin";
+    private static final String PREF_THEME_MODE = "theme_mode";
+
+    private int backgroundColor;
+    private int cardColor;
+    private int primaryText;
+    private int secondaryText;
+    private int accentColor;
+    private int borderColor;
+    private String selectedSkin = "classic";
+    private String selectedThemeMode = "auto";
+    private String selectedSystemMode = "mvs";
 
     private LinearLayout romList;
     private ScrollView romListScroll;
     private TextView libraryStatus;
     private EditText romSearch;
     private TextView folderStatus;
-    private Button folderButton;
     private CheckBox rewindToggle;
-    private RadioGroup systemModeGroup;
+    private CheckBox tasControlsToggle;
+    private Button arcadeModeButton;
+    private Button consoleModeButton;
+    private LinearLayout replayPanel;
+    private Button replaysButton;
     private boolean folderPickerInProgress;
     private List<RomEntry> currentRomEntries = new ArrayList<>();
     private List<GameCatalogEntry> gameCatalog = new ArrayList<>();
@@ -84,127 +95,59 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        loadAppearancePreferences();
+        setTheme(isDarkTheme()
+                ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
+        applyAppearanceColors();
+        applySystemBarColors();
+
         ScrollView scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
         scrollView.setBackgroundColor(backgroundColor);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(22), dp(30), dp(22), dp(28));
+        content.setPadding(dp(20), dp(22), dp(20), dp(24));
 
+        // Header
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(R.string.app_name);
+        title.setText("GEOLITH");
         title.setTextColor(primaryText);
         title.setTextSize(30);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Neo Geo emulator");
-        subtitle.setTextColor(secondaryText);
-        subtitle.setTextSize(15);
-        subtitle.setPadding(0, dp(3), 0, dp(24));
-        content.addView(subtitle);
-
-        addSectionTitle(content, "ROM & BIOS Folder");
-        TextView instructions = new TextView(this);
-        instructions.setText(
-                "Choose one folder containing your Neo Geo game ZIPs and BIOS ZIP. Geolith reads the original files directly and keeps only converted .NEO images in its private library.");
-        instructions.setTextColor(secondaryText);
-        instructions.setTextSize(14);
-        instructions.setPadding(0, 0, 0, dp(12));
-        content.addView(instructions);
-
-        folderButton = createButton("Choose ROM folder", true);
-        folderButton.setOnClickListener(view -> openRomFolderPicker());
-        addButtonTo(content, folderButton);
-
-        folderStatus = new TextView(this);
-        folderStatus.setTextColor(secondaryText);
-        folderStatus.setTextSize(12);
-        folderStatus.setPadding(0, dp(8), 0, dp(8));
-        content.addView(folderStatus);
-
-        rewindToggle = new CheckBox(this);
-        rewindToggle.setText("Enable automatic Rewind");
-        rewindToggle.setTextColor(primaryText);
-        rewindToggle.setTextSize(14);
-        rewindToggle.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));
-        boolean rewindEnabled = getSharedPreferences(
-                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
-        rewindToggle.setChecked(rewindEnabled);
-        rewindToggle.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                        .edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked)
-                        .apply());
-        content.addView(rewindToggle);
-
-        CheckBox tasControlsToggle = new CheckBox(this);
-        tasControlsToggle.setText("Show TAS buttons");
-        tasControlsToggle.setTextColor(primaryText);
-        tasControlsToggle.setTextSize(14);
-        tasControlsToggle.setButtonTintList(
-                android.content.res.ColorStateList.valueOf(accentColor));
-        boolean tasControlsEnabled = getSharedPreferences(
-                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
-        tasControlsToggle.setChecked(tasControlsEnabled);
-        tasControlsToggle.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                        .edit().putBoolean(
-                                GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked)
-                        .apply());
-        content.addView(tasControlsToggle);
-
-        TextView modeLabel = new TextView(this);
-        modeLabel.setText("Default system mode");
-        modeLabel.setTextColor(secondaryText);
-        modeLabel.setTextSize(12);
-        modeLabel.setPadding(0, dp(8), 0, 0);
-        content.addView(modeLabel);
-
-        systemModeGroup = new RadioGroup(this);
-        systemModeGroup.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton mvsMode = new RadioButton(this);
-        mvsMode.setId(9101);
-        mvsMode.setText("Arcade (MVS)");
-        mvsMode.setTextColor(primaryText);
-        RadioButton aesMode = new RadioButton(this);
-        aesMode.setId(9102);
-        aesMode.setText("Console (AES)");
-        aesMode.setTextColor(primaryText);
-        systemModeGroup.addView(mvsMode, new RadioGroup.LayoutParams(
+        header.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        systemModeGroup.addView(aesMode, new RadioGroup.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        String savedMode = getSharedPreferences(
-                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getString("system_type", "mvs");
-        systemModeGroup.check("aes".equalsIgnoreCase(savedMode)
-                ? aesMode.getId() : mvsMode.getId());
-        systemModeGroup.setOnCheckedChangeListener((group, checkedId) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                        .edit().putString("system_type",
-                                checkedId == aesMode.getId() ? "aes" : "mvs")
-                        .apply());
-        content.addView(systemModeGroup);
 
-        libraryStatus = new TextView(this);
-        libraryStatus.setTextColor(secondaryText);
-        libraryStatus.setTextSize(13);
-        libraryStatus.setPadding(0, dp(8), 0, dp(6));
-        content.addView(libraryStatus);
+        Button menuButton = createButton("⋮", false);
+        menuButton.setTextSize(25);
+        menuButton.setMinWidth(dp(48));
+        menuButton.setPadding(dp(6), 0, dp(6), dp(4));
+        menuButton.setContentDescription("More options");
+        menuButton.setOnClickListener(view -> showMainMenu(menuButton));
+        header.addView(menuButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        content.addView(header);
 
+        // Search
         romSearch = new EditText(this);
         romSearch.setSingleLine(true);
-        romSearch.setHint("Search supported Neo Geo games");
+        romSearch.setHint("Buscar juego...");
         romSearch.setTextColor(primaryText);
         romSearch.setHintTextColor(secondaryText);
-        romSearch.setTextSize(14);
-        romSearch.setPadding(dp(12), dp(6), dp(12), dp(6));
-        romSearch.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(accentColor));
+        romSearch.setTextSize(17);
+        romSearch.setPadding(dp(16), dp(7), dp(14), dp(7));
+        romSearch.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                android.R.drawable.ic_menu_search, 0, 0, 0);
+        romSearch.setCompoundDrawablePadding(dp(10));
+        romSearch.setBackground(roundedBackground(cardColor, borderColor, dp(22), dp(1)));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
+        searchParams.topMargin = dp(18);
+        searchParams.bottomMargin = dp(16);
+        content.addView(romSearch, searchParams);
         romSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start,
                                                     int count, int after) { }
@@ -214,8 +157,40 @@ public final class MainActivity extends Activity {
             }
             @Override public void afterTextChanged(Editable text) { }
         });
-        content.addView(romSearch);
 
+        // Arcade / Console
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        arcadeModeButton = createButton("ARCADE", true);
+        consoleModeButton = createButton("CONSOLE", false);
+        LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(
+                0, dp(56), 1f);
+        modeParams.setMargins(0, 0, dp(8), dp(16));
+        modeRow.addView(arcadeModeButton, modeParams);
+        LinearLayout.LayoutParams consoleParams = new LinearLayout.LayoutParams(
+                0, dp(56), 1f);
+        consoleParams.setMargins(dp(8), 0, 0, dp(16));
+        modeRow.addView(consoleModeButton, consoleParams);
+
+        String savedMode = getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getString("system_type", "mvs");
+        selectedSystemMode = "aes".equalsIgnoreCase(savedMode) ? "aes" : "mvs";
+        arcadeModeButton.setOnClickListener(view -> setSystemMode("mvs"));
+        consoleModeButton.setOnClickListener(view -> setSystemMode("aes"));
+        updateSystemModeButtons();
+        content.addView(modeRow);
+
+        // Game list: no extra explanation or per-ROM status text.
+        libraryStatus = new TextView(this);
+        libraryStatus.setVisibility(View.GONE);
+        content.addView(libraryStatus);
+
+        folderStatus = new TextView(this);
+        folderStatus.setVisibility(View.GONE);
+        content.addView(folderStatus);
+
+        LinearLayout gameCard = createCard();
+        gameCard.setPadding(dp(12), dp(5), dp(12), dp(5));
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
         romListScroll = new ScrollView(this);
@@ -225,52 +200,267 @@ public final class MainActivity extends Activity {
         romListScroll.setScrollbarFadingEnabled(false);
         romListScroll.setOverScrollMode(ScrollView.OVER_SCROLL_IF_CONTENT_SCROLLS);
         romListScroll.addView(romList, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams romScrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
-        romScrollParams.topMargin = dp(4);
-        content.addView(romListScroll, romScrollParams);
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
+        gameCard.addView(romListScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52 * 5)));
+        LinearLayout.LayoutParams gameCardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gameCardParams.bottomMargin = dp(14);
+        content.addView(gameCard, gameCardParams);
 
-        addSectionTitle(content, "Replay & TAS");
-        TextView replayInstructions = new TextView(this);
-        replayInstructions.setText(
-                "Record a full match from the in-game REC control. Replay stores both players' inputs by emulated frame and the initial game state, not video or audio. Replays can be imported, exported and played again here.");
-        replayInstructions.setTextColor(secondaryText);
-        replayInstructions.setTextSize(13);
-        replayInstructions.setPadding(0, 0, 0, dp(10));
-        content.addView(replayInstructions);
+        // Quick toggles
+        LinearLayout toggleRow = new LinearLayout(this);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        rewindToggle = createCheckToggle("REWIND");
+        tasControlsToggle = createCheckToggle("TAS");
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
+                0, dp(52), 1f);
+        toggleParams.setMargins(0, 0, dp(7), dp(14));
+        toggleRow.addView(rewindToggle, toggleParams);
+        LinearLayout.LayoutParams tasParams = new LinearLayout.LayoutParams(
+                0, dp(52), 1f);
+        tasParams.setMargins(dp(7), 0, 0, dp(14));
+        toggleRow.addView(tasControlsToggle, tasParams);
+        content.addView(toggleRow);
 
-        Button importReplayButton = createButton("Import .ngreplay", true);
+        boolean rewindEnabled = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
+        rewindToggle.setChecked(rewindEnabled);
+        rewindToggle.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                        .edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked)
+                        .apply());
+
+        boolean tasEnabled = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
+        tasControlsToggle.setChecked(tasEnabled);
+        tasControlsToggle.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                        .edit().putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked)
+                        .apply());
+
+        // Replays stay out of the way until opened.
+        replaysButton = createButton("REPLAYS  ▾", false);
+        addButtonTo(content, replaysButton);
+        replayPanel = new LinearLayout(this);
+        replayPanel.setOrientation(LinearLayout.VERTICAL);
+        replayPanel.setVisibility(View.GONE);
+
+        LinearLayout replayActions = new LinearLayout(this);
+        replayActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button importReplayButton = createButton("IMPORT", true);
         importReplayButton.setOnClickListener(view -> openReplayPicker());
-        addButtonTo(content, importReplayButton);
-
-        Button refreshReplayButton = createButton("Refresh Replay Library", false);
+        Button refreshReplayButton = createButton("REFRESH", false);
         refreshReplayButton.setOnClickListener(view -> refreshReplayLibrary());
-        addButtonTo(content, refreshReplayButton);
+        LinearLayout.LayoutParams replayActionParams = new LinearLayout.LayoutParams(
+                0, dp(46), 1f);
+        replayActionParams.setMargins(0, 0, dp(5), dp(8));
+        replayActions.addView(importReplayButton, replayActionParams);
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
+                0, dp(46), 1f);
+        refreshParams.setMargins(dp(5), 0, 0, dp(8));
+        replayActions.addView(refreshReplayButton, refreshParams);
+        replayPanel.addView(replayActions);
 
         replayLibraryStatus = new TextView(this);
         replayLibraryStatus.setTextColor(secondaryText);
-        replayLibraryStatus.setTextSize(13);
-        replayLibraryStatus.setPadding(0, dp(4), 0, dp(10));
-        content.addView(replayLibraryStatus);
-
+        replayLibraryStatus.setTextSize(12);
+        replayLibraryStatus.setPadding(dp(2), dp(2), dp(2), dp(8));
+        replayPanel.addView(replayLibraryStatus);
         replayList = new LinearLayout(this);
         replayList.setOrientation(LinearLayout.VERTICAL);
-        content.addView(replayList);
+        replayPanel.addView(replayList);
+        content.addView(replayPanel);
 
-        TextView legalNote = new TextView(this);
-        legalNote.setText("ROMs and BIOS files are not included. Import only files you are legally entitled to use.");
-        legalNote.setTextColor(secondaryText);
-        legalNote.setTextSize(12);
-        legalNote.setPadding(dp(2), dp(8), dp(2), 0);
-        content.addView(legalNote);
+        replaysButton.setOnClickListener(view -> {
+            boolean expand = replayPanel.getVisibility() != View.VISIBLE;
+            replayPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
+            replaysButton.setText(expand ? "REPLAYS  ▴" : "REPLAYS  ▾");
+            if (expand) refreshReplayLibrary();
+        });
 
         scrollView.addView(content);
         setContentView(scrollView);
 
-        // Show the main screen first; the user opens the folder picker manually.
         refreshRomLibrary();
         refreshReplayLibrary();
+    }
+
+    private void loadAppearancePreferences() {
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        selectedSkin = preferences.getString(PREF_UI_SKIN, "classic");
+        selectedThemeMode = preferences.getString(PREF_THEME_MODE, "auto");
+        if (!"neon".equals(selectedSkin)) selectedSkin = "classic";
+        if (!"light".equals(selectedThemeMode) && !"dark".equals(selectedThemeMode)) {
+            selectedThemeMode = "auto";
+        }
+    }
+
+    private boolean isDarkTheme() {
+        if ("dark".equals(selectedThemeMode)) return true;
+        if ("light".equals(selectedThemeMode)) return false;
+        int night = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return night == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void applyAppearanceColors() {
+        boolean dark = isDarkTheme();
+        if ("neon".equals(selectedSkin)) {
+            if (dark) {
+                backgroundColor = Color.rgb(16, 19, 34);
+                cardColor = Color.rgb(28, 32, 52);
+                primaryText = Color.rgb(248, 246, 255);
+                secondaryText = Color.rgb(185, 181, 207);
+                accentColor = Color.rgb(177, 75, 255);
+                borderColor = Color.rgb(63, 49, 87);
+            } else {
+                backgroundColor = Color.rgb(249, 245, 255);
+                cardColor = Color.WHITE;
+                primaryText = Color.rgb(27, 19, 43);
+                secondaryText = Color.rgb(101, 87, 125);
+                accentColor = Color.rgb(126, 55, 207);
+                borderColor = Color.rgb(224, 211, 242);
+            }
+        } else if (dark) {
+            backgroundColor = Color.rgb(17, 21, 29);
+            cardColor = Color.rgb(27, 33, 44);
+            primaryText = Color.rgb(242, 245, 250);
+            secondaryText = Color.rgb(166, 178, 196);
+            accentColor = Color.rgb(100, 190, 150);
+            borderColor = Color.rgb(54, 62, 76);
+        } else {
+            backgroundColor = Color.rgb(248, 248, 248);
+            cardColor = Color.WHITE;
+            primaryText = Color.rgb(20, 20, 20);
+            secondaryText = Color.rgb(96, 96, 96);
+            accentColor = Color.rgb(39, 94, 74);
+            borderColor = Color.rgb(221, 221, 221);
+        }
+    }
+
+    private void applySystemBarColors() {
+        boolean dark = isDarkTheme();
+        getWindow().setStatusBarColor(backgroundColor);
+        getWindow().setNavigationBarColor(backgroundColor);
+        View decor = getWindow().getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        if (!dark) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        decor.setSystemUiVisibility(flags);
+    }
+
+    private GradientDrawable roundedBackground(int fill, int stroke, int radiusDp,
+                                               int strokeDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) drawable.setStroke(dp(strokeDp), stroke);
+        return drawable;
+    }
+
+    private CheckBox createCheckToggle(String label) {
+        CheckBox toggle = new CheckBox(this);
+        toggle.setText(label);
+        toggle.setTextColor(primaryText);
+        toggle.setTextSize(14);
+        toggle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setPadding(dp(9), 0, dp(9), 0);
+        toggle.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));
+        toggle.setBackground(roundedBackground(cardColor, borderColor, 14, 1));
+        return toggle;
+    }
+
+    private void setSystemMode(String mode) {
+        selectedSystemMode = "aes".equalsIgnoreCase(mode) ? "aes" : "mvs";
+        getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .edit().putString("system_type", selectedSystemMode).apply();
+        updateSystemModeButtons();
+    }
+
+    private void updateSystemModeButtons() {
+        styleModeButton(arcadeModeButton, "mvs".equals(selectedSystemMode));
+        styleModeButton(consoleModeButton, "aes".equals(selectedSystemMode));
+    }
+
+    private void styleModeButton(Button button, boolean selected) {
+        if (button == null) return;
+        button.setTextColor(selected ? backgroundColor : primaryText);
+        button.setBackground(roundedBackground(
+                selected ? accentColor : cardColor,
+                selected ? accentColor : borderColor, 20, selected ? 0 : 1));
+    }
+
+    private void showMainMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Choose ROM folder");
+        menu.getMenu().add("Skin: " + ("neon".equals(selectedSkin) ? "Neon" : "Classic"));
+        String modeLabel = "auto".equals(selectedThemeMode) ? "Auto"
+                : ("light".equals(selectedThemeMode) ? "Light" : "Dark");
+        menu.getMenu().add("Mode: " + modeLabel);
+        menu.setOnMenuItemClickListener(item -> {
+            String itemTitle = item.getTitle().toString();
+            if (itemTitle.startsWith("Choose ROM folder")) {
+                openRomFolderPicker();
+                return true;
+            }
+            if (itemTitle.startsWith("Skin:")) {
+                showSkinPicker();
+                return true;
+            }
+            if (itemTitle.startsWith("Mode:")) {
+                showThemeModePicker();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void showSkinPicker() {
+        String[] skins = {"Classic", "Neon"};
+        int checked = "neon".equals(selectedSkin) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle("Skin")
+                .setSingleChoiceItems(skins, checked, (dialog, which) -> {
+                    selectedSkin = which == 1 ? "neon" : "classic";
+                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                            .edit().putString(PREF_UI_SKIN, selectedSkin).apply();
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showThemeModePicker() {
+        String[] modes = {"Auto", "Light", "Dark"};
+        int checked = "light".equals(selectedThemeMode) ? 1
+                : ("dark".equals(selectedThemeMode) ? 2 : 0);
+        new AlertDialog.Builder(this)
+                .setTitle("Mode")
+                .setSingleChoiceItems(modes, checked, (dialog, which) -> {
+                    selectedThemeMode = which == 1 ? "light" : (which == 2 ? "dark" : "auto");
+                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                            .edit().putString(PREF_THEME_MODE, selectedThemeMode).apply();
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
@@ -632,7 +822,8 @@ public final class MainActivity extends Activity {
 
         GradientDrawable background = new GradientDrawable();
         background.setColor(cardColor);
-        background.setCornerRadius(dp(14));
+        background.setCornerRadius(dp(16));
+        background.setStroke(dp(1), borderColor);
         card.setBackground(background);
         return card;
     }
@@ -916,32 +1107,24 @@ public final class MainActivity extends Activity {
         if (romListScroll == null) return;
         int visibleRows = Math.max(1, Math.min(10, itemCount));
         ViewGroup.LayoutParams params = romListScroll.getLayoutParams();
-        params.height = dp(visibleRows * 64);
+        params.height = dp(visibleRows * 51);
         romListScroll.setLayoutParams(params);
     }
 
     private void addRomRow(GameCatalogEntry game, RomEntry source,
                            File converted, boolean available) {
-        boolean hasConvertedImage = converted != null && converted.isFile();
         boolean converting = convertingRomSetIds.contains(game.setId);
-
-        LinearLayout card = createCard();
-        card.setPadding(dp(10), dp(4), dp(10), dp(4));
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView name = new TextView(this);
         name.setText(game.title);
         name.setTextColor(available ? primaryText : secondaryText);
-        name.setTextSize(15);
+        name.setTextSize(16);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        name.setMaxLines(2);
-        name.setPadding(dp(3), dp(2), dp(8), dp(2));
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        name.setMinHeight(dp(50));
+        name.setPadding(dp(8), dp(7), dp(8), dp(7));
         name.setEnabled(available && !converting);
-        name.setAlpha(available && !converting ? 1f : 0.55f);
-        header.addView(name, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        name.setAlpha(available && !converting ? 1f : 0.52f);
 
         if (available && !converting) {
             name.setClickable(true);
@@ -963,24 +1146,15 @@ public final class MainActivity extends Activity {
         } else {
             name.setClickable(false);
             name.setFocusable(false);
+            if (converting) name.setText(game.title + "  ·  …");
         }
+        romList.addView(name, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
 
-        card.addView(header);
-        TextView details = new TextView(this);
-        if (converting) {
-            details.setText("Converting…");
-        } else if (hasConvertedImage) {
-            details.setText("Converted image stored in Geolith • tap to play • hold for copy/delete");
-        } else if (source != null) {
-            details.setText("ROM archive found • tap to convert and launch");
-        } else {
-            details.setText("ROM archive not found in the selected folder");
-        }
-        details.setTextColor(secondaryText);
-        details.setTextSize(10);
-        details.setPadding(dp(3), dp(1), dp(3), 0);
-        card.addView(details);
-        addCardTo(romList, card);
+        View divider = new View(this);
+        divider.setBackgroundColor(borderColor);
+        romList.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
     }
 
     private File getConvertedFile(GameCatalogEntry game) {
