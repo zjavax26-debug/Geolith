@@ -57,7 +57,12 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT_REPLAY = 1006;
     private static final int REQUEST_EXPORT_REPLAY = 1007;
     private static final int REQUEST_SELECT_ROM_FOLDER = 1008;
+    private static final int REQUEST_SELECT_NEO_PREVIEWS = 1009;
+    private static final int REQUEST_SELECT_NEO_BACKGROUND = 1010;
 
+    private static final String PREF_MAIN_UI_THEME = "main_ui_theme";
+    private static final String PREF_NEO_PREVIEWS_URI = "neoragex_previews_uri";
+    private static final String PREF_NEO_BACKGROUND_URI = "neoragex_background_uri";
     private static final String PREF_UI_SKIN = "ui_skin";
     private static final String PREF_THEME_MODE = "theme_mode";
 
@@ -67,9 +72,13 @@ public final class MainActivity extends Activity {
     private int secondaryText;
     private int accentColor;
     private int borderColor;
+    private String selectedMainTheme = "default";
     private String selectedSkin = "classic";
     private String selectedThemeMode = "auto";
     private String selectedSystemMode = "mvs";
+    private AlertDialog neoRagexConfigDialog;
+    private TextView neoPreviewsStatus;
+    private TextView neoBackgroundStatus;
 
     private LinearLayout romList;
     private ScrollView romListScroll;
@@ -221,7 +230,8 @@ public final class MainActivity extends Activity {
         toggleRow.setOrientation(LinearLayout.HORIZONTAL);
         rewindToggle = createCheckToggle("REWIND");
         tasControlsToggle = createCheckToggle("TAS");
-        themeButton = createButton("THEME", false); // Visible placeholder; no action yet.
+        themeButton = createButton("THEME", false);
+        themeButton.setOnClickListener(view -> showMainThemePicker());
         LinearLayout.LayoutParams rewindQuickParams = new LinearLayout.LayoutParams(
                 0, dp(50), 1f);
         rewindQuickParams.setMargins(0, 0, dp(5), dp(10));
@@ -266,6 +276,13 @@ public final class MainActivity extends Activity {
     private void loadAppearancePreferences() {
         android.content.SharedPreferences preferences =
                 getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        selectedMainTheme = preferences.getString(PREF_MAIN_UI_THEME, "default");
+        if (!"neorag ex".equals(selectedMainTheme)
+                && !"neoragex".equals(selectedMainTheme)) {
+            selectedMainTheme = "default";
+        } else {
+            selectedMainTheme = "neoragex";
+        }
         selectedSkin = preferences.getString(PREF_UI_SKIN, "classic");
         selectedThemeMode = preferences.getString(PREF_THEME_MODE, "auto");
         if (!"neon".equals(selectedSkin)) selectedSkin = "classic";
@@ -387,20 +404,271 @@ public final class MainActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Choose ROM folder");
-        menu.getMenu().add("Skin");
+        if ("default".equals(selectedMainTheme)) {
+            menu.getMenu().add("Skin");
+            menu.getMenu().add("Mode");
+        }
         menu.setOnMenuItemClickListener(item -> {
             String itemTitle = item.getTitle().toString();
             if ("Choose ROM folder".equals(itemTitle)) {
                 openRomFolderPicker();
                 return true;
             }
-            if ("Skin".equals(itemTitle)) {
-                showThemeWindow();
+            if ("Skin".equals(itemTitle) && "default".equals(selectedMainTheme)) {
+                showDefaultSkinPicker();
+                return true;
+            }
+            if ("Mode".equals(itemTitle) && "default".equals(selectedMainTheme)) {
+                showDefaultModePicker();
                 return true;
             }
             return false;
         });
         menu.show();
+    }
+
+    private void showMainThemePicker() {
+        String[] themes = {"Default", "NeoRAGEx"};
+        int selected = "neoragex".equals(selectedMainTheme) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle("THEME")
+                .setSingleChoiceItems(themes, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == 0) {
+                        selectedMainTheme = "default";
+                        getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                                .edit().putString(PREF_MAIN_UI_THEME, selectedMainTheme).apply();
+                        recreate();
+                    } else {
+                        showNeoRagexConfigDialog();
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void showNeoRagexConfigDialog() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(6), dp(18), dp(4));
+
+        Button previewsButton = createButton("SELECT PREVIEWS ZIP", true);
+        content.addView(previewsButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        neoPreviewsStatus = new TextView(this);
+        neoPreviewsStatus.setTextColor(secondaryText);
+        neoPreviewsStatus.setTextSize(12);
+        neoPreviewsStatus.setPadding(dp(4), dp(5), dp(4), dp(12));
+        content.addView(neoPreviewsStatus);
+
+        Button backgroundButton = createButton("SELECT BACKGROUND WEBP", false);
+        content.addView(backgroundButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        neoBackgroundStatus = new TextView(this);
+        neoBackgroundStatus.setTextColor(secondaryText);
+        neoBackgroundStatus.setTextSize(12);
+        neoBackgroundStatus.setPadding(dp(4), dp(5), dp(4), dp(8));
+        content.addView(neoBackgroundStatus);
+
+        previewsButton.setOnClickListener(view -> openNeoThemeAssetPicker(
+                REQUEST_SELECT_NEO_PREVIEWS));
+        backgroundButton.setOnClickListener(view -> openNeoThemeAssetPicker(
+                REQUEST_SELECT_NEO_BACKGROUND));
+        updateNeoThemeAssetLabels();
+
+        neoRagexConfigDialog = new AlertDialog.Builder(this)
+                .setTitle("NEORAGEX SETUP")
+                .setView(content)
+                .setPositiveButton("USE NEORAGEX", null)
+                .setNegativeButton("CANCEL", (dialog, which) -> {
+                    neoRagexConfigDialog = null;
+                    neoPreviewsStatus = null;
+                    neoBackgroundStatus = null;
+                })
+                .create();
+        neoRagexConfigDialog.setOnDismissListener(dialog -> {
+            neoRagexConfigDialog = null;
+            neoPreviewsStatus = null;
+            neoBackgroundStatus = null;
+        });
+        neoRagexConfigDialog.show();
+        neoRagexConfigDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            Uri previews = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+            Uri background = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
+            if (previews == null || background == null) {
+                Toast.makeText(this, "Select both the previews ZIP and background WebP.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            selectedMainTheme = "neoragex";
+            getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putString(PREF_MAIN_UI_THEME, selectedMainTheme).apply();
+            neoRagexConfigDialog.dismiss();
+            // The NeoRAGEx page layout is the next implementation step. Until
+            // it is added, retain the working Default screen as a safe fallback.
+            Toast.makeText(this, "NeoRAGEx setup saved. Its screen layout is being added next.",
+                    Toast.LENGTH_LONG).show();
+            recreate();
+        });
+    }
+
+    private void showDefaultSkinPicker() {
+        String[] skins = {"Classic", "Neon"};
+        int checked = "neon".equals(selectedSkin) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle("SKIN")
+                .setSingleChoiceItems(skins, checked, (dialog, which) -> {
+                    selectedSkin = which == 1 ? "neon" : "classic";
+                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                            .edit().putString(PREF_UI_SKIN, selectedSkin).apply();
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void showDefaultModePicker() {
+        String[] modes = {"Auto", "Light", "Dark"};
+        int checked = "light".equals(selectedThemeMode) ? 1
+                : ("dark".equals(selectedThemeMode) ? 2 : 0);
+        new AlertDialog.Builder(this)
+                .setTitle("MODE")
+                .setSingleChoiceItems(modes, checked, (dialog, which) -> {
+                    selectedThemeMode = which == 1 ? "light"
+                            : (which == 2 ? "dark" : "auto");
+                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                            .edit().putString(PREF_THEME_MODE, selectedThemeMode).apply();
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void openNeoThemeAssetPicker(int requestCode) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(requestCode == REQUEST_SELECT_NEO_PREVIEWS
+                ? "application/zip" : "image/webp");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, requestCode);
+        } catch (Exception exception) {
+            Toast.makeText(this, "Could not open the file picker: "
+                    + exception.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Uri getSavedNeoThemeAsset(String preferenceKey) {
+        String value = getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getString(preferenceKey, null);
+        if (value == null || value.trim().isEmpty()) return null;
+        try {
+            return Uri.parse(value);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void updateNeoThemeAssetLabels() {
+        if (neoPreviewsStatus != null) {
+            Uri uri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+            neoPreviewsStatus.setText(uri == null ? "No ZIP selected"
+                    : getDocumentDisplayName(uri));
+        }
+        if (neoBackgroundStatus != null) {
+            Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
+            neoBackgroundStatus.setText(uri == null ? "No WebP selected"
+                    : getDocumentDisplayName(uri));
+        }
+    }
+
+    private String getDocumentDisplayName(Uri uri) {
+        if (uri == null) return "Not selected";
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] {android.provider.OpenableColumns.DISPLAY_NAME},
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(
+                        android.provider.OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    String name = cursor.getString(index);
+                    if (name != null && !name.trim().isEmpty()) return name;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        String tail = uri.getLastPathSegment();
+        return tail == null ? "Selected file" : tail;
+    }
+
+    private void saveNeoThemeAsset(Uri uri, int grantedFlags, int requestCode)
+            throws IOException {
+        if (uri == null) throw new IOException("Android returned an empty file location.");
+        String displayName = getDocumentDisplayName(uri);
+        String lowerName = displayName.toLowerCase(Locale.ROOT);
+        String mimeType = getContentResolver().getType(uri);
+        String preferenceKey;
+        if (requestCode == REQUEST_SELECT_NEO_PREVIEWS) {
+            boolean zipName = lowerName.endsWith(".zip");
+            boolean zipMime = mimeType != null && mimeType.toLowerCase(Locale.ROOT).contains("zip");
+            if (!zipName && !zipMime) {
+                throw new IOException("Choose a ZIP file containing the game previews.");
+            }
+            validatePreviewZip(uri);
+            preferenceKey = PREF_NEO_PREVIEWS_URI;
+        } else {
+            boolean webpName = lowerName.endsWith(".webp");
+            boolean webpMime = "image/webp".equalsIgnoreCase(mimeType);
+            if (!webpName && !webpMime) {
+                throw new IOException("Choose a WebP image for the NeoRAGEx background.");
+            }
+            validateWebpImage(uri);
+            preferenceKey = PREF_NEO_BACKGROUND_URI;
+        }
+
+        int persistableFlags = grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if (persistableFlags == 0) persistableFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        getContentResolver().takePersistableUriPermission(uri, persistableFlags);
+
+        Uri previous = getSavedNeoThemeAsset(preferenceKey);
+        getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .edit().putString(preferenceKey, uri.toString()).apply();
+        if (previous != null && !previous.equals(uri)) {
+            try {
+                getContentResolver().releasePersistableUriPermission(previous,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+            }
+        }
+    }
+
+    private void validatePreviewZip(Uri uri) throws IOException {
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             java.util.zip.ZipInputStream zip = input == null ? null
+                     : new java.util.zip.ZipInputStream(input)) {
+            if (zip == null) throw new IOException("Could not open the previews ZIP.");
+            if (zip.getNextEntry() == null) {
+                throw new IOException("The previews ZIP is empty or unreadable.");
+            }
+        } catch (SecurityException exception) {
+            throw new IOException("Android did not grant access to the previews ZIP.", exception);
+        }
+    }
+
+    private void validateWebpImage(Uri uri) throws IOException {
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("Could not open the background image.");
+            android.graphics.BitmapFactory.decodeStream(input, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IOException("The selected WebP image could not be read.");
+        }
     }
 
     private void showThemeWindow() {
@@ -1549,6 +1817,23 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQUEST_SELECT_NEO_PREVIEWS
+                || requestCode == REQUEST_SELECT_NEO_BACKGROUND) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                try {
+                    saveNeoThemeAsset(data.getData(), data.getFlags(), requestCode);
+                    updateNeoThemeAssetLabels();
+                    Toast.makeText(this, requestCode == REQUEST_SELECT_NEO_PREVIEWS
+                            ? "Previews ZIP saved." : "Background WebP saved.",
+                            Toast.LENGTH_SHORT).show();
+                } catch (Exception exception) {
+                    Toast.makeText(this, "Could not use the selected file: "
+                            + exception.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
 
         if (requestCode == REQUEST_SELECT_ROM_FOLDER) {
             folderPickerInProgress = false;
