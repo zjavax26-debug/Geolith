@@ -1,11 +1,19 @@
 package com.geolith.app;
 
 import android.app.Activity;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PathMeasure;
+import android.graphics.RectF;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
@@ -58,6 +66,7 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
+    private static boolean appProcessSessionStarted;
     private static final int REQUEST_EXPORT_NEO = 1005;
     private static final int REQUEST_IMPORT_REPLAY = 1006;
     private static final int REQUEST_EXPORT_REPLAY = 1007;
@@ -94,6 +103,10 @@ public final class MainActivity extends Activity {
     private LinearLayout neoEventsList;
     private LinearLayout neoGamesPage;
     private LinearLayout neoOptionsPage;
+    private LinearLayout neoGameListWindow;
+    private LinearLayout neoPreviewWindow;
+    private View neoIntroOverlay;
+    private ValueAnimator neoIntroAnimator;
     private NeoRagexPager neoPager;
     private GameCatalogEntry neoSelectedGame;
     private long neoPreviewRequestId;
@@ -128,6 +141,9 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        boolean firstActivityInProcess = !appProcessSessionStarted;
+        appProcessSessionStarted = true;
+
         loadAppearancePreferences();
         boolean neoRagexActive = "neoragex".equals(selectedMainTheme);
         setTheme(neoRagexActive || isDarkTheme()
@@ -141,7 +157,7 @@ public final class MainActivity extends Activity {
         applySystemBarColors();
 
         if (neoRagexActive) {
-            buildNeoRagexUi();
+            buildNeoRagexUi(firstActivityInProcess);
             refreshRomLibrary();
             return;
         }
@@ -556,7 +572,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void buildNeoRagexUi() {
+    private void buildNeoRagexUi(boolean playStartupIntro) {
         libraryStatus = new TextView(this);
         libraryStatus.setVisibility(View.GONE);
         folderStatus = new TextView(this);
@@ -591,6 +607,7 @@ public final class MainActivity extends Activity {
 
         neoGamesPage = buildNeoGamesPage(pageWidth);
         neoOptionsPage = buildNeoOptionsPage(pageWidth);
+        if (playStartupIntro) neoGamesPage.setAlpha(0f);
         pages.addView(neoGamesPage, new LinearLayout.LayoutParams(
                 pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
         pages.addView(neoOptionsPage, new LinearLayout.LayoutParams(
@@ -607,6 +624,9 @@ public final class MainActivity extends Activity {
         addNeoEvent("NEORAGEX theme started");
         neoPager.post(() -> {
             if (neoPager != null) neoPager.scrollTo(0, 0);
+            if (playStartupIntro && neoRoot != null) {
+                playNeoRagexStartupIntro();
+            }
         });
     }
 
@@ -626,7 +646,8 @@ public final class MainActivity extends Activity {
         header.addView(menu, new LinearLayout.LayoutParams(dp(46), dp(42)));
         page.addView(header);
 
-        LinearLayout gamesWindow = createNeoWindow("GAMELIST");
+        neoGameListWindow = createNeoWindow("GAMELIST");
+        LinearLayout gamesWindow = neoGameListWindow;
         neoGameListHeading = (TextView) gamesWindow.getChildAt(0);
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
@@ -646,7 +667,8 @@ public final class MainActivity extends Activity {
         gamesParams.bottomMargin = dp(8);
         page.addView(gamesWindow, gamesParams);
 
-        LinearLayout previewWindow = createNeoWindow("PREVIEW");
+        neoPreviewWindow = createNeoWindow("PREVIEW");
+        LinearLayout previewWindow = neoPreviewWindow;
         FrameLayout previewFrame = new FrameLayout(this);
         previewFrame.setBackgroundColor(0xb908102e);
         neoPreviewImage = new ImageView(this);
@@ -673,6 +695,137 @@ public final class MainActivity extends Activity {
 
         page.addView(buildNeoPageNavigation(0));
         return page;
+    }
+
+    private void playNeoRagexStartupIntro() {
+        if (neoRoot == null || neoGamesPage == null
+                || neoGameListWindow == null || neoPreviewWindow == null) {
+            if (neoGamesPage != null) neoGamesPage.setAlpha(1f);
+            return;
+        }
+
+        NeoRagexIntroOverlay overlay = new NeoRagexIntroOverlay(this);
+        neoIntroOverlay = overlay;
+        neoRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        neoIntroAnimator = ValueAnimator.ofFloat(0f, 1f);
+        neoIntroAnimator.setDuration(880L);
+        neoIntroAnimator.addUpdateListener(animation -> {
+            overlay.setProgress((Float) animation.getAnimatedValue());
+        });
+        neoIntroAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (isFinishing() || isDestroyed() || neoGamesPage == null) {
+                    removeNeoIntroOverlay();
+                    return;
+                }
+                // The border has closed. Fade in only the GAMES page contents.
+                neoGamesPage.animate().alpha(1f).setDuration(210L).start();
+                if (neoIntroOverlay != null) {
+                    neoIntroOverlay.animate().alpha(0f).setDuration(210L)
+                            .withEndAction(MainActivity.this::removeNeoIntroOverlay)
+                            .start();
+                }
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                removeNeoIntroOverlay();
+                if (neoGamesPage != null) neoGamesPage.setAlpha(1f);
+            }
+        });
+        neoIntroAnimator.start();
+    }
+
+    private void removeNeoIntroOverlay() {
+        if (neoRoot != null && neoIntroOverlay != null) {
+            neoRoot.removeView(neoIntroOverlay);
+        }
+        neoIntroOverlay = null;
+        neoIntroAnimator = null;
+        if (neoGamesPage != null) neoGamesPage.setAlpha(1f);
+    }
+
+    private final class NeoRagexIntroOverlay extends View {
+        private float progress;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path fullPath = new Path();
+        private final Path visiblePath = new Path();
+        private final int[] rootLocation = new int[2];
+        private final int[] windowLocation = new int[2];
+
+        NeoRagexIntroOverlay(android.content.Context context) {
+            super(context);
+            setWillNotDraw(false);
+            setClickable(false);
+            setFocusable(false);
+
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(0xe8050b2a);
+
+            glowPaint.setStyle(Paint.Style.STROKE);
+            glowPaint.setStrokeCap(Paint.Cap.SQUARE);
+            glowPaint.setStrokeJoin(Paint.Join.MITER);
+            glowPaint.setStrokeWidth(dp(12));
+            glowPaint.setColor(0x99304cff);
+
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeCap(Paint.Cap.SQUARE);
+            borderPaint.setStrokeJoin(Paint.Join.MITER);
+            borderPaint.setStrokeWidth(dp(3));
+            borderPaint.setColor(Color.rgb(20, 63, 255));
+        }
+
+        void setProgress(float value) {
+            progress = Math.max(0f, Math.min(1f, value));
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            drawWindowFrame(canvas, neoGameListWindow);
+            drawWindowFrame(canvas, neoPreviewWindow);
+        }
+
+        private void drawWindowFrame(Canvas canvas, View window) {
+            if (window == null || window.getWidth() <= 0 || window.getHeight() <= 0) return;
+
+            neoRoot.getLocationOnScreen(rootLocation);
+            window.getLocationOnScreen(windowLocation);
+            float left = windowLocation[0] - rootLocation[0] + dp(2);
+            float top = windowLocation[1] - rootLocation[1] + dp(2);
+            float right = left + window.getWidth() - dp(4);
+            float bottom = top + window.getHeight() - dp(4);
+            if (right <= left || bottom <= top) return;
+
+            RectF rect = new RectF(left, top, right, bottom);
+            int fillAlpha = Math.round(215f * Math.min(1f, progress * 1.35f));
+            fillPaint.setColor(Color.argb(fillAlpha, 4, 9, 34));
+            canvas.drawRect(rect, fillPaint);
+
+            // Trace starts at the lower-left corner, climbs the left edge,
+            // closes across the top, descends the right edge and finishes
+            // along the bottom edge back at its starting point.
+            fullPath.reset();
+            fullPath.moveTo(left, bottom);
+            fullPath.lineTo(left, top);
+            fullPath.lineTo(right, top);
+            fullPath.lineTo(right, bottom);
+            fullPath.lineTo(left, bottom);
+
+            PathMeasure measure = new PathMeasure(fullPath, false);
+            visiblePath.reset();
+            measure.getSegment(0f, measure.getLength() * progress,
+                    visiblePath, true);
+            canvas.drawPath(visiblePath, glowPaint);
+            canvas.drawPath(visiblePath, borderPaint);
+        }
     }
 
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
@@ -2656,6 +2809,15 @@ public final class MainActivity extends Activity {
             });
         }, "Geolith-NEO-export");
         worker.start();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (neoIntroAnimator != null) {
+            neoIntroAnimator.cancel();
+            neoIntroAnimator = null;
+        }
+        super.onDestroy();
     }
 
     private int dp(int value) {
