@@ -1552,6 +1552,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 if (refreshFrame < 0) {
                     throw new IOException("Geolith could not refresh the restored video frame.");
                 }
+                // runFrame advances the frontend's monotonic native frame counter,
+                // even though its emulated state is restored immediately below.
+                if (rewindNativeFrameOffsetKnown) rewindNativeFrameOffset++;
                 int drained;
                 do {
                     drained = GeolithNative.readAudio(rewindDiscardedAudio);
@@ -1563,7 +1566,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                             ? "Geolith could not restore the exact paused rewind state."
                             : reason);
                 }
-                if (rewindNativeFrameOffsetKnown) rewindNativeFrameOffset++;
             } finally {
                 java.util.Arrays.fill(displayState, (byte) 0);
             }
@@ -1589,6 +1591,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         } catch (Exception exception) {
             if (rollbackState != null) {
                 restoredPreviousPosition = GeolithNative.unserializeState(rollbackState);
+            }
+            if (restoredPreviousPosition && rewindNativeFrameOffsetKnown) {
+                lastExecutedFrameIndex = oldFrame - 1L + rewindNativeFrameOffset;
             }
             if (!restoredPreviousPosition && rollbackState != null) {
                 rewindBuffer.clear();
