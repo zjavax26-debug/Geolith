@@ -515,8 +515,13 @@ public final class MainActivity extends Activity {
         replayScroll.setScrollbarFadingEnabled(false);
         replayScroll.addView(replayList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int screenHeightDp = Math.round(
+                getResources().getDisplayMetrics().heightPixels
+                        / getResources().getDisplayMetrics().density);
+        int replayListHeightDp = Math.max(160, Math.min(340,
+                Math.round(screenHeightDp * 0.45f)));
         content.addView(replayScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(replayListHeightDp)));
 
         replayDialog = new AlertDialog.Builder(this)
                 .setTitle("REPLAYS")
@@ -755,7 +760,9 @@ public final class MainActivity extends Activity {
     }
 
     private void importReplayFile(Uri uri) {
-        replayLibraryStatus.setText("Importing and validating Replay…");
+        if (replayLibraryStatus != null) {
+            replayLibraryStatus.setText("Importing and validating Replay…");
+        }
         Thread worker = new Thread(() -> {
             String error = null;
             String importedFileName = null;
@@ -779,7 +786,9 @@ public final class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                     refreshReplayLibrary();
                 } else {
-                    replayLibraryStatus.setText("Replay import failed.");
+                    if (replayLibraryStatus != null) {
+                        replayLibraryStatus.setText("Replay import failed.");
+                    }
                     Toast.makeText(this, "Could not import Replay: " + importError,
                             Toast.LENGTH_LONG).show();
                 }
