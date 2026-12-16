@@ -742,12 +742,12 @@ public final class MainActivity extends Activity {
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         Button launch = neoButton("LAUNCH", true);
         launch.setOnClickListener(view -> launchSelectedNeoGame());
-        Button import = neoButton("IMPORT", false);
-        import.setOnClickListener(view -> openReplayPicker());
+        Button importButton = neoButton("IMPORT", false);
+        importButton.setOnClickListener(view -> openReplayPicker());
         Button exit = neoButton("EXIT", false);
         exit.setOnClickListener(view -> finish());
         addWeightedNeoButton(actionRow, launch, 0, dp(4));
-        addWeightedNeoButton(actionRow, import, dp(4), dp(4));
+        addWeightedNeoButton(actionRow, importButton, dp(4), dp(4));
         addWeightedNeoButton(actionRow, exit, dp(4), 0);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
