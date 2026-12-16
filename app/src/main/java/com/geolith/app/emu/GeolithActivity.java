@@ -263,7 +263,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             if (replayScroll.getVisibility() != View.VISIBLE
                     || replayScroll.getTop() <= 0) return;
-            int available = controls.getTop() - replayScroll.getTop() - dp(8);
+            int available = controls.getTop() - replayScroll.getTop() - dp(52);
             int viewportHeight = Math.max(dp(72), Math.min(dp(220), available));
             FrameLayout.LayoutParams params =
                     (FrameLayout.LayoutParams) replayScroll.getLayoutParams();
