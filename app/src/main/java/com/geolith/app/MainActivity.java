@@ -890,7 +890,7 @@ public final class MainActivity extends Activity {
             visibleCount = 1;
         }
         setRomListViewportHeight(visibleCount);
-        libraryStatus.setText(gameCatalog.size() + " compatible Neo Geo games • "
+        libraryStatus.setText(gameCatalog.size() + " supported Neo Geo ROM sets • "
                 + availableCount + " available in this folder • "
                 + biosCount + " BIOS ZIP(s)");
     }
