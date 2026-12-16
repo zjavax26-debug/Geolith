@@ -96,6 +96,44 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetLithogenParent(
     return result;
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_geolith_app_emu_GeolithNative_nativeGetLithogenGameInfo(
+        JNIEnv *env, jclass clazz, jint index) {
+    (void)clazz;
+    if (index < 0) return NULL;
+
+    lithogen_game_desc game;
+    memset(&game, 0, sizeof(game));
+    if (!lithogen_game_desc_get((size_t)index, &game) || !game.name || !game.title) {
+        return NULL;
+    }
+
+    jclass string_class = (*env)->FindClass(env, "java/lang/String");
+    if (string_class == NULL) return NULL;
+    jobjectArray result = (*env)->NewObjectArray(env, 3, string_class, NULL);
+    (*env)->DeleteLocalRef(env, string_class);
+    if (result == NULL) return NULL;
+
+    jstring set_id = (*env)->NewStringUTF(env, game.name);
+    jstring title = (*env)->NewStringUTF(env, game.title);
+    jstring parent = (*env)->NewStringUTF(env, game.parent ? game.parent : "");
+    if (set_id == NULL || title == NULL || parent == NULL) {
+        if (set_id) (*env)->DeleteLocalRef(env, set_id);
+        if (title) (*env)->DeleteLocalRef(env, title);
+        if (parent) (*env)->DeleteLocalRef(env, parent);
+        (*env)->DeleteLocalRef(env, result);
+        return NULL;
+    }
+
+    (*env)->SetObjectArrayElement(env, result, 0, set_id);
+    (*env)->SetObjectArrayElement(env, result, 1, title);
+    (*env)->SetObjectArrayElement(env, result, 2, parent);
+    (*env)->DeleteLocalRef(env, set_id);
+    (*env)->DeleteLocalRef(env, title);
+    (*env)->DeleteLocalRef(env, parent);
+    return result;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeGetGeolithApiVersion(
         JNIEnv *env, jclass clazz) {
