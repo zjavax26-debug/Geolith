@@ -25,8 +25,6 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -277,12 +275,8 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences preferences =
                 getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
         selectedMainTheme = preferences.getString(PREF_MAIN_UI_THEME, "default");
-        if (!"neorag ex".equals(selectedMainTheme)
-                && !"neoragex".equals(selectedMainTheme)) {
-            selectedMainTheme = "default";
-        } else {
-            selectedMainTheme = "neoragex";
-        }
+        selectedMainTheme = "neoragex".equalsIgnoreCase(selectedMainTheme)
+                ? "neoragex" : "default";
         selectedSkin = preferences.getString(PREF_UI_SKIN, "classic");
         selectedThemeMode = preferences.getString(PREF_THEME_MODE, "auto");
         if (!"neon".equals(selectedSkin)) selectedSkin = "classic";
@@ -630,7 +624,9 @@ public final class MainActivity extends Activity {
         }
 
         int persistableFlags = grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (persistableFlags == 0) persistableFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if (persistableFlags == 0) {
+            throw new IOException("Android did not grant persistent read access to this file.");
+        }
         getContentResolver().takePersistableUriPermission(uri, persistableFlags);
 
         Uri previous = getSavedNeoThemeAsset(preferenceKey);
@@ -659,97 +655,34 @@ public final class MainActivity extends Activity {
     }
 
     private void validateWebpImage(Uri uri) throws IOException {
+        byte[] header = new byte[12];
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("Could not open the background image.");
+            int offset = 0;
+            while (offset < header.length) {
+                int amount = input.read(header, offset, header.length - offset);
+                if (amount < 0) break;
+                offset += amount;
+            }
+        }
+        if (header[0] != 'R' || header[1] != 'I' || header[2] != 'F'
+                || header[3] != 'F' || header[8] != 'W' || header[9] != 'E'
+                || header[10] != 'B' || header[11] != 'P') {
+            throw new IOException("The selected background is not a valid WebP image.");
+        }
+
         android.graphics.BitmapFactory.Options bounds =
                 new android.graphics.BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) throw new IOException("Could not open the background image.");
+            if (input == null) throw new IOException("Could not reopen the background image.");
             android.graphics.BitmapFactory.decodeStream(input, null, bounds);
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw new IOException("The selected WebP image could not be read.");
+            throw new IOException("The selected WebP image could not be decoded.");
         }
     }
 
-    private void showThemeWindow() {
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(8), dp(20), dp(4));
-
-        TextView skinHeading = new TextView(this);
-        skinHeading.setText("SKIN");
-        skinHeading.setTextColor(primaryText);
-        skinHeading.setTextSize(12);
-        skinHeading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(skinHeading);
-
-        RadioGroup skinGroup = new RadioGroup(this);
-        skinGroup.setOrientation(RadioGroup.VERTICAL);
-        RadioButton classic = new RadioButton(this);
-        classic.setId(9201);
-        classic.setText("Classic");
-        classic.setTextColor(primaryText);
-        RadioButton neon = new RadioButton(this);
-        neon.setId(9202);
-        neon.setText("Neon");
-        neon.setTextColor(primaryText);
-        skinGroup.addView(classic);
-        skinGroup.addView(neon);
-        skinGroup.check("neon".equals(selectedSkin) ? neon.getId() : classic.getId());
-        content.addView(skinGroup);
-
-        TextView modeHeading = new TextView(this);
-        modeHeading.setText("MODE");
-        modeHeading.setTextColor(primaryText);
-        modeHeading.setTextSize(12);
-        modeHeading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        modeHeading.setPadding(0, dp(12), 0, 0);
-        content.addView(modeHeading);
-
-        RadioGroup modeGroup = new RadioGroup(this);
-        modeGroup.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton automatic = new RadioButton(this);
-        automatic.setId(9211);
-        automatic.setText("Auto");
-        automatic.setTextColor(primaryText);
-        RadioButton light = new RadioButton(this);
-        light.setId(9212);
-        light.setText("Light");
-        light.setTextColor(primaryText);
-        RadioButton dark = new RadioButton(this);
-        dark.setId(9213);
-        dark.setText("Dark");
-        dark.setTextColor(primaryText);
-        modeGroup.addView(automatic, new RadioGroup.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        modeGroup.addView(light, new RadioGroup.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        modeGroup.addView(dark, new RadioGroup.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        int modeId = "light".equals(selectedThemeMode) ? light.getId()
-                : ("dark".equals(selectedThemeMode) ? dark.getId() : automatic.getId());
-        modeGroup.check(modeId);
-        content.addView(modeGroup);
-
-        new AlertDialog.Builder(this)
-                .setTitle("THEME")
-                .setView(content)
-                .setPositiveButton("APPLY", (dialog, which) -> {
-                    selectedSkin = skinGroup.getCheckedRadioButtonId() == neon.getId()
-                            ? "neon" : "classic";
-                    int checkedMode = modeGroup.getCheckedRadioButtonId();
-                    selectedThemeMode = checkedMode == light.getId() ? "light"
-                            : (checkedMode == dark.getId() ? "dark" : "auto");
-                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                            .edit()
-                            .putString(PREF_UI_SKIN, selectedSkin)
-                            .putString(PREF_THEME_MODE, selectedThemeMode)
-                            .apply();
-                    recreate();
-                })
-                .setNegativeButton("CANCEL", null)
-                .show();
-    }
 
     private void showReplayWindow() {
         if (replayDialog != null && replayDialog.isShowing()) {
