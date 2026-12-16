@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
     private Button themeButton;
     private AlertDialog replayDialog;
     private boolean folderPickerInProgress;
+    private final Object romFolderLock = new Object();
     private List<RomEntry> currentRomEntries = new ArrayList<>();
     private List<GameCatalogEntry> gameCatalog = new ArrayList<>();
     private final Set<String> convertingRomSetIds =
@@ -988,22 +989,24 @@ public final class MainActivity extends Activity {
             persistableFlags |= Intent.FLAG_GRANT_READ_URI_PERMISSION;
         }
 
-        Uri previous = getSavedRomFolderUri();
-        // Acquire and remember the new permission before releasing the old one.
-        getContentResolver().takePersistableUriPermission(treeUri, persistableFlags);
-        getPreferences(MODE_PRIVATE).edit()
-                .putString("rom_folder_tree_uri", treeUri.toString())
-                .apply();
+        synchronized (romFolderLock) {
+            Uri previous = getSavedRomFolderUri();
+            // Acquire and remember the new permission before releasing the old one.
+            getContentResolver().takePersistableUriPermission(treeUri, persistableFlags);
+            getPreferences(MODE_PRIVATE).edit()
+                    .putString("rom_folder_tree_uri", treeUri.toString())
+                    .apply();
 
-        if (previous != null && !previous.equals(treeUri)) {
-            try {
-                getContentResolver().releasePersistableUriPermission(previous,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } catch (SecurityException ignored) {
+            if (previous != null && !previous.equals(treeUri)) {
+                try {
+                    getContentResolver().releasePersistableUriPermission(previous,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } catch (SecurityException ignored) {
+                }
+                clearConvertedNeoImages();
+                Toast.makeText(this, "Previous folder's converted .NEO files were deleted.",
+                        Toast.LENGTH_SHORT).show();
             }
-            clearConvertedNeoImages();
-            Toast.makeText(this, "Previous folder's converted .NEO files were deleted.",
-                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1102,7 +1105,7 @@ public final class MainActivity extends Activity {
                     entries = readRomFolder(treeUri);
                     // Ignore late results from a folder that has since been changed.
                     if (isSavedRomFolder(treeUri)) {
-                        pruneOrphanedNeoImages(entries);
+                        pruneOrphanedNeoImages(treeUri, entries);
                     }
                 } catch (Exception exception) {
                     folderError = exception.getMessage();
@@ -1344,12 +1347,14 @@ public final class MainActivity extends Activity {
                     if (!temporary.isFile() || temporary.length() == 0L) {
                         throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
                     }
-                    Uri activeFolderUri = getSavedRomFolderUri();
-                    if (activeFolderUri == null || !activeFolderUri.equals(sourceFolderUri)) {
-                        throw new IOException("The ROM folder changed during conversion. Select the game again.");
+                    synchronized (romFolderLock) {
+                        Uri activeFolderUri = getSavedRomFolderUri();
+                        if (activeFolderUri == null || !activeFolderUri.equals(sourceFolderUri)) {
+                            throw new IOException("The ROM folder changed during conversion. Select the game again.");
+                        }
+                        Files.move(temporary.toPath(), destination.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING);
                     }
-                    Files.move(temporary.toPath(), destination.toPath(),
-                            StandardCopyOption.REPLACE_EXISTING);
                 } finally {
                     for (ParcelFileDescriptor auxiliary : auxiliaryDescriptors) {
                         try {
@@ -1619,24 +1624,29 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void pruneOrphanedNeoImages(List<RomEntry> folderEntries) {
-        Set<String> sourceRomNames = new HashSet<>();
-        for (RomEntry entry : folderEntries) {
-            String lower = entry.name.toLowerCase(Locale.ROOT);
-            if (!entry.bios && lower.endsWith(".zip")) {
-                sourceRomNames.add(lower.substring(0, lower.length() - 4));
-            }
-        }
+    private void pruneOrphanedNeoImages(Uri scannedFolder,
+                                           List<RomEntry> folderEntries) {
+        synchronized (romFolderLock) {
+            if (!isSavedRomFolder(scannedFolder)) return;
 
-        File[] convertedFiles = getConvertedDirectory().listFiles();
-        if (convertedFiles == null) return;
-        for (File converted : convertedFiles) {
-            String lower = converted.getName().toLowerCase(Locale.ROOT);
-            if (!converted.isFile() || !lower.endsWith(".neo")) continue;
-            String setId = lower.substring(0, lower.length() - 4);
-            if (!sourceRomNames.contains(setId)) {
-                // Source ZIP was removed or renamed in the selected folder.
-                converted.delete();
+            Set<String> sourceRomNames = new HashSet<>();
+            for (RomEntry entry : folderEntries) {
+                String lower = entry.name.toLowerCase(Locale.ROOT);
+                if (!entry.bios && lower.endsWith(".zip")) {
+                    sourceRomNames.add(lower.substring(0, lower.length() - 4));
+                }
+            }
+
+            File[] convertedFiles = getConvertedDirectory().listFiles();
+            if (convertedFiles == null) return;
+            for (File converted : convertedFiles) {
+                String lower = converted.getName().toLowerCase(Locale.ROOT);
+                if (!converted.isFile() || !lower.endsWith(".neo")) continue;
+                String setId = lower.substring(0, lower.length() - 4);
+                if (!sourceRomNames.contains(setId)) {
+                    // Source ZIP was removed or renamed in the selected folder.
+                    converted.delete();
+                }
             }
         }
     }
