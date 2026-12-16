@@ -1,39 +1,51 @@
 diff --git a/src/zipio.c b/src/zipio.c
 --- a/src/zipio.c
 +++ b/src/zipio.c
-@@ -51,6 +51,37 @@
+@@ -51,6 +51,49 @@
      return zs;
  }
  
-+nc_zipset *nc_zipset_open_cfile(FILE *file, uint64_t size, char *err)
++nc_zipset *nc_zipset_open_cfiles(FILE *const *files, const uint64_t *sizes,
++                                  size_t nfiles, char *err)
 +{
 +    nc_zipset *zs;
++    size_t i;
 +
-+    if (!file || !size) {
-+        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "invalid ZIP stream");
-+        return NULL;
-+    }
-+    if (fseek(file, 0, SEEK_SET) != 0) {
-+        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "cannot seek ZIP stream");
++    if (!files || !sizes || nfiles == 0) {
++        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "invalid ZIP stream list");
 +        return NULL;
 +    }
 +
 +    zs = (nc_zipset *)calloc(1, sizeof(*zs));
 +    if (!zs)
 +        return NULL;
-+    zs->zips = (mz_zip_archive *)calloc(1, sizeof(mz_zip_archive));
++    zs->zips = (mz_zip_archive *)calloc(nfiles, sizeof(mz_zip_archive));
 +    if (!zs->zips) {
 +        free(zs);
 +        return NULL;
 +    }
-+    if (!mz_zip_reader_init_cfile(&zs->zips[0], file, (mz_uint64)size, 0)) {
-+        if (err) snprintf(err, LITHOGEN_ERRSTR_MAX, "cannot open ZIP stream");
-+        free(zs->zips);
-+        free(zs);
-+        return NULL;
++
++    for (i = 0; i < nfiles; i++) {
++        if (!files[i] || sizes[i] == 0 || fseek(files[i], 0, SEEK_SET) != 0 ||
++            !mz_zip_reader_init_cfile(&zs->zips[i], files[i],
++                                      (mz_uint64)sizes[i], 0)) {
++            if (err) snprintf(err, LITHOGEN_ERRSTR_MAX,
++                              "cannot open ZIP stream #%zu", i + 1);
++            zs->n = i;
++            nc_zipset_close(zs);
++            return NULL;
++        }
++        zs->n = i + 1;
 +    }
-+    zs->n = 1;
++
 +    return zs;
++}
++
++nc_zipset *nc_zipset_open_cfile(FILE *file, uint64_t size, char *err)
++{
++    FILE *files[1] = { file };
++    uint64_t sizes[1] = { size };
++    return nc_zipset_open_cfiles(files, sizes, 1, err);
 +}
 +
  void nc_zipset_close(nc_zipset *zs)
@@ -50,13 +62,22 @@ diff --git a/src/lithogen.h b/src/lithogen.h
  
  #ifdef __cplusplus
  extern "C" {
-@@ -140,6 +141,14 @@
+@@ -140,6 +141,23 @@
                                             const char *out_path,
                                             const lithogen_options *opt,
                                             lithogen_report *rep);
-+/* Convert from an already-open seekable ZIP stream. The caller retains
-+ * ownership of zip_file. Stream input reads only this archive and does not
-+ * probe sibling parent or BIOS archives. */
++/* Convert from already-open ZIP streams. The first stream is the main
++ * ROM set; additional streams are searched in order as parent/BIOS archives.
++ * The caller retains ownership of every FILE.
++ */
++LITHOGEN_API lithogen_status lithogen_convert_cfiles(FILE *zip_file,
++                                           uint64_t zip_size,
++                                           FILE *const *aux_zip_files,
++                                           const uint64_t *aux_zip_sizes,
++                                           size_t num_aux_zips,
++                                           const char *out_path,
++                                           const lithogen_options *opt,
++                                           lithogen_report *rep);
 +LITHOGEN_API lithogen_status lithogen_convert_cfile(FILE *zip_file,
 +                                           uint64_t zip_size,
 +                                           const char *out_path,
@@ -80,32 +101,39 @@ diff --git a/src/lithogen_internal.h b/src/lithogen_internal.h
  typedef struct nc_zipset nc_zipset;   /* one or more open zip archives      */
  
  nc_zipset *nc_zipset_open(const char *const *paths, size_t npaths, char *err);
-+nc_zipset *nc_zipset_open_cfile(FILE *file, uint64_t size, char *err);
++nc_zipset *nc_zipset_open_cfiles(FILE *const *files, const uint64_t *sizes, size_t nfiles, char *err);
  void nc_zipset_close(nc_zipset *zs);
  /* Locate an entry by name (case-insensitive, basename match); if absent,
   * fall back to CRC32 match.  Returns malloc'd data or NULL. */
 diff --git a/src/lithogen.c b/src/lithogen.c
 --- a/src/lithogen.c
 +++ b/src/lithogen.c
-@@ -365,3 +365,75 @@
+@@ -365,3 +365,114 @@
      nc_regions_free(&regions);
      return st;
  }
 +
 +/*
-+ * Stream-input variant for Android Storage Access Framework file descriptors.
-+ * Unlike the path API, this consumes an already-open FILE and never attempts
-+ * to reopen a /proc/self/fd path. The caller owns and closes the FILE.
++ * Stream-input variant for Android Storage Access Framework descriptors.
++ * The first archive is the requested set; aux archives provide the same
++ * parent-ROM and neogeo BIOS lookup that path-based conversions perform.
++ * The caller owns and closes every FILE.
 + */
-+lithogen_status lithogen_convert_cfile(FILE *zip_file, uint64_t zip_size,
-+                                      const char *out_path,
-+                                      const lithogen_options *opt,
-+                                      lithogen_report *rep)
++lithogen_status lithogen_convert_cfiles(FILE *zip_file, uint64_t zip_size,
++                                        FILE *const *aux_zip_files,
++                                        const uint64_t *aux_zip_sizes,
++                                        size_t num_aux_zips,
++                                        const char *out_path,
++                                        const lithogen_options *opt,
++                                        lithogen_report *rep)
 +{
 +    char setname[64];
++    FILE **files = NULL;
++    uint64_t *sizes = NULL;
 +    nc_zipset *zs = NULL;
 +    nc_regions regions;
 +    lithogen_report local_rep;
++    size_t i, total_files;
 +    int gi;
 +    lithogen_status st;
 +
@@ -115,13 +143,19 @@ diff --git a/src/lithogen.c b/src/lithogen.c
 +        rep = &local_rep;
 +    memset(rep, 0, sizeof(*rep));
 +
-+    if (!zip_file || zip_size == 0 || (!out_path && !opt->dry_run)) {
-+        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX, "invalid ZIP stream or output path");
++    if (!zip_file || zip_size == 0 || (!out_path && !opt->dry_run) ||
++        (num_aux_zips && (!aux_zip_files || !aux_zip_sizes))) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX,
++                 "invalid ZIP streams or output path");
 +        return LITHOGEN_ERR_ARGS;
 +    }
 +    if (!opt->set_name || !opt->set_name[0]) {
 +        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX,
 +                 "stream input requires an explicit set name");
++        return LITHOGEN_ERR_ARGS;
++    }
++    if (num_aux_zips >= SIZE_MAX / sizeof(*files)) {
++        snprintf(rep->errstr, LITHOGEN_ERRSTR_MAX, "too many auxiliary ZIP streams");
 +        return LITHOGEN_ERR_ARGS;
 +    }
 +
@@ -139,7 +173,24 @@ diff --git a/src/lithogen.c b/src/lithogen.c
 +        return LITHOGEN_ERR_RECIPE;
 +    }
 +
-+    zs = nc_zipset_open_cfile(zip_file, zip_size, rep->errstr);
++    total_files = num_aux_zips + 1;
++    files = (FILE **)calloc(total_files, sizeof(*files));
++    sizes = (uint64_t *)calloc(total_files, sizeof(*sizes));
++    if (!files || !sizes) {
++        free(files);
++        free(sizes);
++        return LITHOGEN_ERR_NOMEM;
++    }
++    files[0] = zip_file;
++    sizes[0] = zip_size;
++    for (i = 0; i < num_aux_zips; i++) {
++        files[i + 1] = aux_zip_files[i];
++        sizes[i + 1] = aux_zip_sizes[i];
++    }
++
++    zs = nc_zipset_open_cfiles(files, sizes, total_files, rep->errstr);
++    free(files);
++    free(sizes);
 +    if (!zs)
 +        return LITHOGEN_ERR_ZIP;
 +
@@ -161,5 +212,14 @@ diff --git a/src/lithogen.c b/src/lithogen.c
 +
 +    nc_regions_free(&regions);
 +    return st;
++}
++
++lithogen_status lithogen_convert_cfile(FILE *zip_file, uint64_t zip_size,
++                                       const char *out_path,
++                                       const lithogen_options *opt,
++                                       lithogen_report *rep)
++{
++    return lithogen_convert_cfiles(zip_file, zip_size, NULL, NULL, 0,
++                                   out_path, opt, rep);
 +}
 +
