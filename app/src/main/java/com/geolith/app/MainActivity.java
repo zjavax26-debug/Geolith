@@ -13,11 +13,14 @@ import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -40,8 +43,11 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_NEO = 1005;
@@ -58,14 +64,16 @@ public final class MainActivity extends Activity {
     private LinearLayout romList;
     private ScrollView romListScroll;
     private TextView libraryStatus;
+    private EditText romSearch;
     private TextView folderStatus;
     private Button folderButton;
     private CheckBox rewindToggle;
     private RadioGroup systemModeGroup;
     private boolean folderPickerInProgress;
     private List<RomEntry> currentRomEntries = new ArrayList<>();
-    // Retained only for legacy helper methods; these controls are no longer
-    // shown because ROMs are discovered from the persisted folder grant.
+    private List<GameCatalogEntry> gameCatalog = new ArrayList<>();
+    private final Set<String> convertingRomSetIds =
+            Collections.synchronizedSet(new HashSet<>());
     private File pendingNeoExportFile;
 
     private LinearLayout replayList;
@@ -170,6 +178,26 @@ public final class MainActivity extends Activity {
         libraryStatus.setTextSize(13);
         libraryStatus.setPadding(0, dp(8), 0, dp(6));
         content.addView(libraryStatus);
+
+        romSearch = new EditText(this);
+        romSearch.setSingleLine(true);
+        romSearch.setHint("Search supported Neo Geo games");
+        romSearch.setTextColor(primaryText);
+        romSearch.setHintTextColor(secondaryText);
+        romSearch.setTextSize(14);
+        romSearch.setPadding(dp(12), dp(6), dp(12), dp(6));
+        romSearch.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(accentColor));
+        romSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start,
+                                                    int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start,
+                                                int before, int count) {
+                renderRomCatalog();
+            }
+            @Override public void afterTextChanged(Editable text) { }
+        });
+        content.addView(romSearch);
 
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
@@ -720,70 +748,151 @@ public final class MainActivity extends Activity {
         return result;
     }
 
+    private List<GameCatalogEntry> readGameCatalog() throws IOException {
+        if (!GeolithNative.load()) {
+            throw new IOException("The Geolith/Lithogen ARM64 native libraries are unavailable.");
+        }
+        int count = GeolithNative.getLithogenGameCount();
+        if (count <= 0) throw new IOException("The Geolith game catalog is empty.");
+
+        ArrayList<GameCatalogEntry> result = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String[] item = GeolithNative.getLithogenGameInfo(i);
+            if (item == null || item.length < 3
+                    || item[0] == null || item[0].trim().isEmpty()
+                    || item[1] == null || item[1].trim().isEmpty()) {
+                continue;
+            }
+            result.add(new GameCatalogEntry(
+                    item[0].toLowerCase(Locale.ROOT), item[1],
+                    item[2] == null || item[2].isEmpty() ? null : item[2]));
+        }
+        result.sort(Comparator.comparing(
+                game -> game.title, String.CASE_INSENSITIVE_ORDER));
+        if (result.isEmpty()) throw new IOException("No compatible games were returned by Lithogen.");
+        return result;
+    }
+
     private void refreshRomLibrary() {
         if (romList == null || libraryStatus == null) return;
         Uri treeUri = getSavedRomFolderUri();
-        if (treeUri == null) {
-            currentRomEntries = new ArrayList<>();
-            folderStatus.setText("No folder selected. Choose the folder containing your ROM ZIPs and BIOS.");
-            libraryStatus.setText("ROM folder access is required.");
-            romList.removeAllViews();
-            addInfoCard(romList, "Choose a ROM folder",
-                    "Android will remember this folder permission until you change it.");
+        libraryStatus.setText("Loading Geolith game catalog…");
+
+        Thread worker = new Thread(() -> {
+            List<GameCatalogEntry> catalog = null;
+            List<RomEntry> entries = new ArrayList<>();
+            String catalogError = null;
+            String folderError = null;
+            try {
+                catalog = readGameCatalog();
+            } catch (Exception exception) {
+                catalogError = exception.getMessage();
+                if (catalogError == null || catalogError.trim().isEmpty()) {
+                    catalogError = exception.getClass().getSimpleName();
+                }
+            }
+            if (treeUri != null) {
+                try {
+                    entries = readRomFolder(treeUri);
+                } catch (Exception exception) {
+                    folderError = exception.getMessage();
+                    if (folderError == null || folderError.trim().isEmpty()) {
+                        folderError = exception.getClass().getSimpleName();
+                    }
+                }
+            }
+
+            final List<GameCatalogEntry> loadedCatalog = catalog;
+            final List<RomEntry> loadedEntries = entries;
+            final String loadCatalogError = catalogError;
+            final String scanError = folderError;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                romList.removeAllViews();
+
+                if (loadCatalogError != null) {
+                    gameCatalog = new ArrayList<>();
+                    currentRomEntries = new ArrayList<>();
+                    libraryStatus.setText("Could not load the Geolith game catalog.");
+                    addInfoCard(romList, "Game catalog unavailable", loadCatalogError);
+                    setRomListViewportHeight(1);
+                    return;
+                }
+
+                gameCatalog = loadedCatalog == null
+                        ? new ArrayList<>() : loadedCatalog;
+                currentRomEntries = scanError == null
+                        ? loadedEntries : new ArrayList<>();
+
+                if (treeUri == null) {
+                    folderStatus.setText("No folder selected. Choose the folder containing your ROM ZIPs and BIOS.");
+                } else if (scanError != null) {
+                    folderStatus.setText("Saved folder access is unavailable.");
+                } else {
+                    String folderName;
+                    try {
+                        folderName = DocumentsContract.getTreeDocumentId(treeUri);
+                    } catch (Exception ignored) {
+                        folderName = "Selected folder";
+                    }
+                    folderStatus.setText("Folder access saved • " + folderName);
+                }
+
+                renderRomCatalog();
+                if (scanError != null) {
+                    libraryStatus.setText("The catalog is available, but the ROM folder could not be read: "
+                            + scanError);
+                }
+            });
+        }, "Geolith-ROM-catalog-scan");
+        worker.start();
+    }
+
+    private void renderRomCatalog() {
+        if (romList == null || libraryStatus == null) return;
+        romList.removeAllViews();
+
+        if (gameCatalog.isEmpty()) {
+            addInfoCard(romList, "No compatible games",
+                    "The Geolith/Lithogen catalog could not be loaded.");
             setRomListViewportHeight(1);
             return;
         }
 
-        libraryStatus.setText("Scanning ROM folder…");
-        Thread worker = new Thread(() -> {
-            List<RomEntry> entries = null;
-            String error = null;
-            try {
-                entries = readRomFolder(treeUri);
-            } catch (Exception exception) {
-                error = exception.getMessage();
-                if (error == null || error.trim().isEmpty()) {
-                    error = exception.getClass().getSimpleName();
-                }
+        String query = romSearch == null || romSearch.getText() == null
+                ? "" : romSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+        int visibleCount = 0;
+        int availableCount = 0;
+        int biosCount = 0;
+        for (RomEntry entry : currentRomEntries) {
+            if (entry.bios) biosCount++;
+        }
+
+        for (GameCatalogEntry game : gameCatalog) {
+            RomEntry source = findRomEntryByName(game.setId + ".zip");
+            File converted = getConvertedFile(game);
+            boolean hasConvertedImage = converted.isFile();
+            boolean available = hasConvertedImage || source != null;
+            if (available) availableCount++;
+
+            if (!query.isEmpty()
+                    && !game.title.toLowerCase(Locale.ROOT).contains(query)
+                    && !game.setId.toLowerCase(Locale.ROOT).contains(query)) {
+                continue;
             }
-            final List<RomEntry> loaded = entries;
-            final String scanError = error;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                romList.removeAllViews();
-                if (scanError != null) {
-                    currentRomEntries = new ArrayList<>();
-                    folderStatus.setText("Saved folder access is unavailable.");
-                    libraryStatus.setText(scanError);
-                    addInfoCard(romList, "Cannot read ROM folder", scanError);
-                    setRomListViewportHeight(1);
-                    return;
-                }
-                currentRomEntries = loaded == null ? new ArrayList<>() : loaded;
-                String folderName;
-                try {
-                    folderName = DocumentsContract.getTreeDocumentId(treeUri);
-                } catch (Exception ignored) {
-                    folderName = "Selected folder";
-                }
-                folderStatus.setText("Folder access saved • " + folderName);
-                int gameCount = 0;
-                int biosCount = 0;
-                for (RomEntry entry : currentRomEntries) {
-                    if (entry.bios) biosCount++;
-                    else gameCount++;
-                    addRomRow(entry);
-                }
-                libraryStatus.setText(gameCount + " ROM ZIP(s) • " + biosCount
-                        + " BIOS ZIP(s) • Converted images are kept by Geolith");
-                if (currentRomEntries.isEmpty()) {
-                    addInfoCard(romList, "No ZIP files found",
-                            "Place your Neo Geo ROM ZIPs and neogeo.zip / aes.zip in this folder, then refresh.");
-                }
-                setRomListViewportHeight(Math.max(1, currentRomEntries.size()));
-            });
-        }, "Geolith-ROM-folder-scan");
-        worker.start();
+            addRomRow(game, source, converted, available);
+            visibleCount++;
+        }
+
+        if (visibleCount == 0) {
+            addInfoCard(romList, "No matching games",
+                    "Try another game title or set name.");
+            visibleCount = 1;
+        }
+        setRomListViewportHeight(visibleCount);
+        libraryStatus.setText(gameCatalog.size() + " compatible Neo Geo games • "
+                + availableCount + " available in this folder • "
+                + biosCount + " BIOS ZIP(s)");
     }
 
     private void setRomListViewportHeight(int itemCount) {
@@ -794,7 +903,11 @@ public final class MainActivity extends Activity {
         romListScroll.setLayoutParams(params);
     }
 
-    private void addRomRow(RomEntry entry) {
+    private void addRomRow(GameCatalogEntry game, RomEntry source,
+                           File converted, boolean available) {
+        boolean hasConvertedImage = converted != null && converted.isFile();
+        boolean converting = convertingRomSetIds.contains(game.setId);
+
         LinearLayout card = createCard();
         card.setPadding(dp(10), dp(4), dp(10), dp(4));
         LinearLayout header = new LinearLayout(this);
@@ -802,56 +915,49 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView name = new TextView(this);
-        name.setText(entry.bios ? entry.name + "  •  BIOS" : entry.name);
-        name.setTextColor(primaryText);
+        name.setText(game.title);
+        name.setTextColor(available ? primaryText : secondaryText);
         name.setTextSize(15);
         name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        name.setMaxLines(2);
         name.setPadding(dp(3), dp(2), dp(8), dp(2));
+        name.setEnabled(available && !converting);
+        name.setAlpha(available && !converting ? 1f : 0.55f);
         header.addView(name, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        File converted = entry.bios ? null : getConvertedFile(entry);
-        if (!entry.bios) {
-            TextView ready = new TextView(this);
-            ready.setText("Ready");
-            ready.setTextSize(12);
-            ready.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            ready.setPadding(dp(9), dp(5), dp(9), dp(5));
-            ready.setBackgroundColor(converted != null && converted.isFile()
-                    ? 0xff245844 : 0xff343b46);
-            ready.setTextColor(converted != null && converted.isFile()
-                    ? 0xffa9f0c9 : 0xff8d98a8);
-            ready.setEnabled(converted != null && converted.isFile());
-            header.addView(ready);
+        if (available && !converting) {
             name.setClickable(true);
             name.setFocusable(true);
             name.setOnClickListener(view -> {
-                File existing = getConvertedFile(entry);
-                if (existing.isFile()) {
-                    launchReadyRom(existing);
-                } else {
-                    confirmRomConversion(entry);
+                File currentImage = getConvertedFile(game);
+                if (currentImage.isFile()) {
+                    launchReadyRom(currentImage);
+                } else if (source != null) {
+                    convertRomFromFolder(game, source);
                 }
             });
             name.setOnLongClickListener(view -> {
-                File existing = getConvertedFile(entry);
-                if (!existing.isFile()) return false;
-                showConvertedRomActions(entry, existing);
+                File currentImage = getConvertedFile(game);
+                if (!currentImage.isFile()) return false;
+                showConvertedRomActions(game, currentImage);
                 return true;
             });
         } else {
             name.setClickable(false);
             name.setFocusable(false);
         }
-        card.addView(header);
 
+        card.addView(header);
         TextView details = new TextView(this);
-        if (entry.bios) {
-            details.setText("Used automatically by Geolith • original ZIP stays in this folder");
+        if (converting) {
+            details.setText("Converting…");
+        } else if (hasConvertedImage) {
+            details.setText("Converted image stored in Geolith • tap to play • hold for copy/delete");
+        } else if (source != null) {
+            details.setText("ROM archive found • tap to convert and launch");
         } else {
-            details.setText(converted != null && converted.isFile()
-                    ? "Converted image is stored in Geolith • hold the name for copy/delete"
-                    : "Original ZIP is read directly • tap the name to convert it to .NEO");
+            details.setText("ROM archive not found in the selected folder");
         }
         details.setTextColor(secondaryText);
         details.setTextSize(10);
@@ -860,16 +966,8 @@ public final class MainActivity extends Activity {
         addCardTo(romList, card);
     }
 
-    private String getRomSetId(RomEntry entry) {
-        String lower = entry.name.toLowerCase(Locale.ROOT);
-        if (!lower.endsWith(".zip")) return null;
-        String id = lower.substring(0, lower.length() - 4);
-        return id.matches("[a-z0-9][a-z0-9_-]*") ? id : null;
-    }
-
-    private File getConvertedFile(RomEntry entry) {
-        String setId = getRomSetId(entry);
-        return new File(getConvertedDirectory(), (setId == null ? "invalid_rom" : setId) + ".neo");
+    private File getConvertedFile(GameCatalogEntry game) {
+        return new File(getConvertedDirectory(), game.setId + ".neo");
     }
 
     private RomEntry findRomEntryByName(String fileName) {
@@ -905,62 +1003,48 @@ public final class MainActivity extends Activity {
         return result;
     }
 
-    private void confirmRomConversion(RomEntry entry) {
-        String setId = getRomSetId(entry);
-        if (setId == null) {
-            Toast.makeText(this, "This ZIP filename is not a valid Neo Geo set ID.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Convert ROM to .NEO?")
-                .setMessage("Convert " + entry.name + " and keep the generated .NEO image permanently in Geolith? The original ZIP will not be copied or changed.")
-                .setPositiveButton("Convert", (dialog, which) -> convertRomFromFolder(entry))
-                .setNegativeButton("Not now", (dialog, which) -> refreshRomLibrary())
-                .show();
-    }
+    private void convertRomFromFolder(GameCatalogEntry game, RomEntry entry) {
+        final String setId = game.setId;
+        if (!convertingRomSetIds.add(setId)) return;
+        renderRomCatalog();
 
-    private void convertRomFromFolder(RomEntry entry) {
-        String setId = getRomSetId(entry);
-        if (setId == null) return;
-        libraryStatus.setText("Converting " + entry.name + "…");
         Thread worker = new Thread(() -> {
             File temporary = new File(getConvertedDirectory(), setId + ".tmp.neo");
-            File destination = new File(getConvertedDirectory(), setId + ".neo");
+            File destination = getConvertedFile(game);
             String error = null;
             boolean success = false;
             try (ParcelFileDescriptor descriptor =
                          getContentResolver().openFileDescriptor(entry.uri, "r")) {
-                if (descriptor == null) throw new IOException("Android could not open " + entry.name + ".");
+                if (descriptor == null) {
+                    throw new IOException("Android could not open " + entry.name + ".");
+                }
                 if (!GeolithNative.load()) {
                     throw new IOException("The Geolith/Lithogen ARM64 native libraries are unavailable.");
                 }
                 if (GeolithNative.findLithogenGame(setId) < 0) {
-                    throw new IOException("This set is not in the Lithogen conversion database: " + setId + ".");
+                    throw new IOException("This set is not in the Geolith/Lithogen catalog: " + setId + ".");
                 }
 
                 ArrayList<ParcelFileDescriptor> auxiliaryDescriptors = new ArrayList<>();
                 try {
                     ArrayList<Uri> openedUris = new ArrayList<>();
                     ArrayList<Integer> auxiliaryFileDescriptors = new ArrayList<>();
-                    // Clone/hack sets can depend on ROMs stored in their parent ZIP.
-                    String parentSet = GeolithNative.getLithogenParent(setId);
-                    if (parentSet != null && !parentSet.trim().isEmpty()) {
-                        addAuxiliaryZipDescriptor(parentSet + ".zip", entry.uri,
+                    if (game.parent != null && !game.parent.trim().isEmpty()) {
+                        addAuxiliaryZipDescriptor(game.parent + ".zip", entry.uri,
                                 openedUris, auxiliaryDescriptors, auxiliaryFileDescriptors);
                     }
-                    // Some Lithogen recipes also use files from the standard MVS BIOS archive.
                     addAuxiliaryZipDescriptor("neogeo.zip", entry.uri,
                             openedUris, auxiliaryDescriptors, auxiliaryFileDescriptors);
 
-                    // All source archives remain in the selected folder and are read
-                    // through their already-open SAF descriptors; nothing is staged.
+                    // All original ZIP archives stay in the selected folder.
                     String result = GeolithNative.convertRomZipToNeo(
                             descriptor.getFd(), toIntArray(auxiliaryFileDescriptors),
                             temporary.getAbsolutePath(), setId);
                     success = result != null && result.startsWith("OK:");
-                    if (!success) throw new IOException(result == null
-                            ? "Lithogen returned no conversion result." : result);
+                    if (!success) {
+                        throw new IOException(result == null
+                                ? "Lithogen returned no conversion result." : result);
+                    }
                     if (!temporary.isFile() || temporary.length() == 0L) {
                         throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
                     }
@@ -982,17 +1066,20 @@ public final class MainActivity extends Activity {
                 }
                 success = false;
             }
+
             final boolean converted = success;
             final String resultMessage = error;
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                libraryStatus.setText(converted
-                        ? "Ready: " + entry.name + " → " + setId + ".neo"
-                        : "Conversion failed: " + resultMessage);
-                refreshRomLibrary();
+                if (isFinishing() || isDestroyed()) {
+                    convertingRomSetIds.remove(setId);
+                    return;
+                }
+                convertingRomSetIds.remove(setId);
+                renderRomCatalog();
                 if (converted) {
-                    Toast.makeText(this, "Converted " + setId + ".neo. Tap the ROM name to play.",
-                            Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Converted " + game.title + " • launching",
+                            Toast.LENGTH_SHORT).show();
+                    launchReadyRom(destination);
                 } else {
                     new AlertDialog.Builder(this)
                             .setTitle("Could not convert ROM")
@@ -1005,21 +1092,22 @@ public final class MainActivity extends Activity {
         worker.start();
     }
 
-    private void showConvertedRomActions(RomEntry entry, File neoFile) {
+    private void showConvertedRomActions(GameCatalogEntry game, File neoFile) {
         new AlertDialog.Builder(this)
-                .setTitle(entry.name)
+                .setTitle(game.title)
                 .setItems(new String[] {"Save a .NEO copy", "Delete the .NEO image"}, (dialog, which) -> {
                     if (which == 0) {
                         beginNeoExport(neoFile);
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle("Delete converted image?")
-                                .setMessage("Delete " + neoFile.getName() + " from Geolith? The original ZIP in your folder will remain untouched.")
+                                .setMessage("Delete the converted image for " + game.title
+                                        + "? The original ZIP in your folder will remain untouched.")
                                 .setPositiveButton("Delete", (confirm, choice) -> {
                                     if (neoFile.delete()) {
                                         Toast.makeText(this, "Deleted " + neoFile.getName(),
                                                 Toast.LENGTH_SHORT).show();
-                                        refreshRomLibrary();
+                                        renderRomCatalog();
                                     } else {
                                         Toast.makeText(this, "Could not delete the .NEO image.",
                                                 Toast.LENGTH_LONG).show();
@@ -1138,6 +1226,18 @@ public final class MainActivity extends Activity {
             this.name = name;
             this.uri = uri;
             this.bios = bios;
+        }
+    }
+
+    private static final class GameCatalogEntry {
+        final String setId;
+        final String title;
+        final String parent;
+
+        GameCatalogEntry(String setId, String title, String parent) {
+            this.setId = setId;
+            this.title = title;
+            this.parent = parent;
         }
     }
 
