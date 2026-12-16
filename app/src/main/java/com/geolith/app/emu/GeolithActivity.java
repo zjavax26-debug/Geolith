@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.ParcelFileDescriptor;
 import android.net.Uri;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -2585,6 +2588,18 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
         ParcelFileDescriptor duplicate =
                 ParcelFileDescriptor.dup(biosDescriptor.getFileDescriptor());
+        try {
+            // dup() shares the underlying file offset. Rewind explicitly before
+            // walking ZIP local headers, regardless of prior provider reads.
+            Os.lseek(duplicate.getFileDescriptor(), 0L, OsConstants.SEEK_SET);
+        } catch (ErrnoException exception) {
+            try {
+                duplicate.close();
+            } catch (IOException ignored) {
+            }
+            throw new IOException("Could not rewind the selected BIOS ZIP for Replay validation.",
+                    exception);
+        }
         return ReplayCodec.sha256ZipContents(
                 new ParcelFileDescriptor.AutoCloseInputStream(duplicate));
     }
