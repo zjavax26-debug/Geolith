@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -18,9 +20,13 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -36,6 +42,7 @@ import com.geolith.app.replay.ReplayRecording;
 import com.geolith.app.replay.ReplayStore;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -78,6 +85,21 @@ public final class MainActivity extends Activity {
     private TextView neoPreviewsStatus;
     private TextView neoBackgroundStatus;
 
+    private FrameLayout neoRoot;
+    private ImageView neoBackgroundImage;
+    private ImageView neoPreviewImage;
+    private TextView neoPreviewPlaceholder;
+    private TextView neoGameListHeading;
+    private TextView neoSelectedGameLabel;
+    private LinearLayout neoEventsList;
+    private LinearLayout neoGamesPage;
+    private LinearLayout neoOptionsPage;
+    private NeoRagexPager neoPager;
+    private GameCatalogEntry neoSelectedGame;
+    private long neoPreviewRequestId;
+    private long neoBackgroundRequestId;
+    private final ArrayList<String> neoEventMessages = new ArrayList<>();
+
     private LinearLayout romList;
     private ScrollView romListScroll;
     private TextView libraryStatus;
@@ -107,11 +129,22 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         loadAppearancePreferences();
-        setTheme(isDarkTheme()
+        boolean neoRagexActive = "neoragex".equals(selectedMainTheme);
+        setTheme(neoRagexActive || isDarkTheme()
                 ? android.R.style.Theme_Material_NoActionBar
                 : android.R.style.Theme_Material_Light_NoActionBar);
-        applyAppearanceColors();
+        if (neoRagexActive) {
+            applyNeoRagexColors();
+        } else {
+            applyAppearanceColors();
+        }
         applySystemBarColors();
+
+        if (neoRagexActive) {
+            buildNeoRagexUi();
+            refreshRomLibrary();
+            return;
+        }
 
         // The home screen itself never scrolls. Only the game list has a
         // ScrollView, while the controls remain fixed at the bottom.
@@ -328,8 +361,17 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void applyNeoRagexColors() {
+        backgroundColor = Color.rgb(2, 5, 22);
+        cardColor = Color.argb(224, 3, 9, 35);
+        primaryText = Color.rgb(242, 244, 255);
+        secondaryText = Color.rgb(174, 188, 231);
+        accentColor = Color.rgb(15, 57, 255);
+        borderColor = Color.rgb(13, 48, 234);
+    }
+
     private void applySystemBarColors() {
-        boolean dark = isDarkTheme();
+        boolean dark = "neoragex".equals(selectedMainTheme) || isDarkTheme();
         getWindow().setStatusBarColor(backgroundColor);
         getWindow().setNavigationBarColor(backgroundColor);
         View decor = getWindow().getDecorView();
@@ -498,12 +540,550 @@ public final class MainActivity extends Activity {
             getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                     .edit().putString(PREF_MAIN_UI_THEME, selectedMainTheme).apply();
             neoRagexConfigDialog.dismiss();
-            // The NeoRAGEx page layout is the next implementation step. Until
-            // it is added, retain the working Default screen as a safe fallback.
-            Toast.makeText(this, "NeoRAGEx setup saved. Its screen layout is being added next.",
-                    Toast.LENGTH_LONG).show();
-            recreate();
+            if ("neoragex".equals(selectedMainTheme)) {
+                loadNeoRagexBackground();
+                if (neoSelectedGame != null) loadNeoPreview(neoSelectedGame);
+                addNeoEvent("Theme files updated");
+            } else {
+                recreate();
+            }
         });
+    }
+
+    private void buildNeoRagexUi() {
+        neoRoot = new FrameLayout(this);
+        neoRoot.setBackgroundColor(Color.rgb(2, 5, 22));
+
+        neoBackgroundImage = new ImageView(this);
+        neoBackgroundImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        neoRoot.addView(neoBackgroundImage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0xb800061f);
+        neoRoot.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        neoPager = new NeoRagexPager(this);
+        neoPager.setFillViewport(true);
+        neoPager.setHorizontalScrollBarEnabled(false);
+        neoPager.setVerticalScrollBarEnabled(false);
+        neoPager.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        int pageWidth = getResources().getDisplayMetrics().widthPixels;
+        LinearLayout pages = new LinearLayout(this);
+        pages.setOrientation(LinearLayout.HORIZONTAL);
+        pages.setLayoutParams(new ViewGroup.LayoutParams(
+                pageWidth * 2, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        neoGamesPage = buildNeoGamesPage(pageWidth);
+        neoOptionsPage = buildNeoOptionsPage(pageWidth);
+        pages.addView(neoGamesPage, new LinearLayout.LayoutParams(
+                pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
+        pages.addView(neoOptionsPage, new LinearLayout.LayoutParams(
+                pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
+        neoPager.addView(pages, new HorizontalScrollView.LayoutParams(
+                pageWidth * 2, ViewGroup.LayoutParams.MATCH_PARENT));
+        neoPager.setPageWidth(pageWidth);
+        neoRoot.addView(neoPager, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        setContentView(neoRoot);
+        loadNeoRagexBackground();
+        addNeoEvent("NEORAGEX theme started");
+        neoPager.post(() -> {
+            if (neoPager != null) neoPager.scrollTo(0, 0);
+        });
+    }
+
+    private LinearLayout buildNeoGamesPage(int pageWidth) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14), dp(10), dp(14), dp(8));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = neoLabel("GEOLITH", 25, true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, dp(42), 1f));
+        Button menu = neoButton("⋮", false);
+        menu.setTextSize(24);
+        menu.setOnClickListener(view -> showMainMenu(menu));
+        header.addView(menu, new LinearLayout.LayoutParams(dp(46), dp(42)));
+        page.addView(header);
+
+        LinearLayout gamesWindow = createNeoWindow("GAMELIST");
+        neoGameListHeading = (TextView) gamesWindow.getChildAt(0);
+        romList = new LinearLayout(this);
+        romList.setOrientation(LinearLayout.VERTICAL);
+        romListScroll = new ScrollView(this);
+        romListScroll.setFillViewport(false);
+        romListScroll.setVerticalScrollBarEnabled(true);
+        romListScroll.setScrollbarFadingEnabled(false);
+        romListScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        romListScroll.addView(romList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        gamesWindow.addView(romListScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.61f);
+        gamesParams.topMargin = dp(8);
+        gamesParams.bottomMargin = dp(8);
+        page.addView(gamesWindow, gamesParams);
+
+        LinearLayout previewWindow = createNeoWindow("PREVIEW");
+        FrameLayout previewFrame = new FrameLayout(this);
+        previewFrame.setBackgroundColor(0xb908102e);
+        neoPreviewImage = new ImageView(this);
+        neoPreviewImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams imageParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT);
+        imageParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+        previewFrame.addView(neoPreviewImage, imageParams);
+        neoPreviewPlaceholder = neoLabel("SELECT A GAME", 13, false);
+        neoPreviewPlaceholder.setGravity(Gravity.CENTER);
+        previewFrame.addView(neoPreviewPlaceholder, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        previewWindow.addView(previewFrame, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        neoSelectedGameLabel = neoLabel("No game selected", 11, false);
+        neoSelectedGameLabel.setPadding(dp(3), dp(3), dp(3), 0);
+        previewWindow.addView(neoSelectedGameLabel);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.39f);
+        previewParams.bottomMargin = dp(5);
+        page.addView(previewWindow, previewParams);
+
+        page.addView(buildNeoPageNavigation(0));
+        return page;
+    }
+
+    private LinearLayout buildNeoOptionsPage(int pageWidth) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(14), dp(10), dp(14), dp(8));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = neoButton("← GAMES", false);
+        back.setOnClickListener(view -> setNeoPage(0));
+        header.addView(back, new LinearLayout.LayoutParams(
+                dp(112), dp(42)));
+        TextView title = neoLabel("OPTIONS", 20, true);
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, dp(42), 1f));
+        Button menu = neoButton("⋮", false);
+        menu.setTextSize(24);
+        menu.setOnClickListener(view -> showMainMenu(menu));
+        header.addView(menu, new LinearLayout.LayoutParams(dp(46), dp(42)));
+        page.addView(header);
+
+        LinearLayout optionsWindow = createNeoWindow("OPTIONS");
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        addNeoOption(options, "CONTROLS", this::showNeoControlsInfo);
+        addNeoOption(options, "DIRECTORIES", this::openRomFolderPicker);
+        addNeoOption(options, "MACHINE SETTINGS", this::showNeoMachineSettings);
+        addNeoOption(options, "REPLAY & TAS", this::showReplayWindow);
+        addNeoOption(options, "THEME FILES", this::showNeoRagexConfigDialog);
+        optionsWindow.addView(options, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.48f);
+        optionsParams.topMargin = dp(8);
+        optionsParams.bottomMargin = dp(8);
+        page.addView(optionsWindow, optionsParams);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button launch = neoButton("LAUNCH", true);
+        launch.setOnClickListener(view -> launchSelectedNeoGame());
+        Button import = neoButton("IMPORT", false);
+        import.setOnClickListener(view -> openReplayPicker());
+        Button exit = neoButton("EXIT", false);
+        exit.setOnClickListener(view -> finish());
+        addWeightedNeoButton(actionRow, launch, 0, dp(4));
+        addWeightedNeoButton(actionRow, import, dp(4), dp(4));
+        addWeightedNeoButton(actionRow, exit, dp(4), 0);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        actionParams.bottomMargin = dp(8);
+        page.addView(actionRow, actionParams);
+
+        LinearLayout eventsWindow = createNeoWindow("EVENTS");
+        neoEventsList = new LinearLayout(this);
+        neoEventsList.setOrientation(LinearLayout.VERTICAL);
+        ScrollView eventsScroll = new ScrollView(this);
+        eventsScroll.setFillViewport(false);
+        eventsScroll.setVerticalScrollBarEnabled(true);
+        eventsScroll.addView(neoEventsList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        eventsWindow.addView(eventsScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams eventsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.52f);
+        eventsParams.bottomMargin = dp(5);
+        page.addView(eventsWindow, eventsParams);
+
+        page.addView(buildNeoPageNavigation(1));
+        return page;
+    }
+
+    private LinearLayout createNeoWindow(String title) {
+        LinearLayout window = new LinearLayout(this);
+        window.setOrientation(LinearLayout.VERTICAL);
+        window.setPadding(dp(7), dp(5), dp(7), dp(6));
+        GradientDrawable frame = new GradientDrawable();
+        frame.setColor(0xb8050a28);
+        frame.setCornerRadius(dp(3));
+        frame.setStroke(dp(3), Color.rgb(8, 45, 255));
+        window.setBackground(frame);
+
+        TextView heading = neoLabel(title, 12, true);
+        heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        heading.setPadding(dp(5), dp(1), dp(5), dp(5));
+        window.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        return window;
+    }
+
+    private TextView neoLabel(String text, int sizeSp, boolean bold) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(primaryText);
+        label.setTextSize(sizeSp);
+        label.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
+        label.setIncludeFontPadding(false);
+        return label;
+    }
+
+    private Button neoButton(String text, boolean highlighted) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextColor(highlighted ? Color.WHITE : primaryText);
+        button.setTextSize(13);
+        button.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(dp(5), 0, dp(5), 0);
+        button.setBackground(roundedBackground(
+                highlighted ? Color.rgb(7, 35, 190) : 0xe3050d2e,
+                Color.rgb(8, 48, 255), 2, 2));
+        return button;
+    }
+
+    private void addNeoOption(LinearLayout parent, String title, Runnable action) {
+        Button option = neoButton(title, false);
+        option.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        option.setTextSize(14);
+        option.setPadding(dp(10), 0, dp(5), 0);
+        option.setOnClickListener(view -> action.run());
+        parent.addView(option, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    private void addWeightedNeoButton(LinearLayout parent, Button button,
+                                      int leftMargin, int rightMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        params.setMargins(leftMargin, 0, rightMargin, 0);
+        parent.addView(button, params);
+    }
+
+    private View buildNeoPageNavigation(int page) {
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER);
+        TextView games = neoLabel(page == 0 ? "● GAMES" : "○ GAMES", 11, true);
+        games.setPadding(dp(12), dp(6), dp(12), dp(6));
+        games.setOnClickListener(view -> setNeoPage(0));
+        TextView options = neoLabel(page == 1 ? "● OPTIONS" : "○ OPTIONS", 11, true);
+        options.setPadding(dp(12), dp(6), dp(12), dp(6));
+        options.setOnClickListener(view -> setNeoPage(1));
+        navigation.addView(games);
+        navigation.addView(options);
+        return navigation;
+    }
+
+    private void setNeoPage(int page) {
+        if (neoPager == null) return;
+        int target = page == 1 ? 1 : 0;
+        neoPager.smoothScrollTo(target * neoPager.getPageWidth(), 0);
+        addNeoEvent(target == 0 ? "GAMES opened" : "OPTIONS opened");
+    }
+
+    private void showNeoMachineSettings() {
+        String[] systems = {"Arcade (MVS)", "Console (AES)"};
+        int checked = "aes".equals(selectedSystemMode) ? 1 : 0;
+        new AlertDialog.Builder(this)
+                .setTitle("MACHINE SETTINGS")
+                .setSingleChoiceItems(systems, checked, (dialog, which) -> {
+                    setSystemMode(which == 1 ? "aes" : "mvs");
+                    addNeoEvent(which == 1 ? "System set to AES" : "System set to MVS");
+                    dialog.dismiss();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void showNeoControlsInfo() {
+        new AlertDialog.Builder(this)
+                .setTitle("CONTROLS")
+                .setMessage("Geolith's touch controls appear while a game is running. Rewind and TAS visibility can be changed from the main screen.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void launchSelectedNeoGame() {
+        GameCatalogEntry game = neoSelectedGame;
+        if (game == null) {
+            Toast.makeText(this, "Select a game first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        File converted = getConvertedFile(game);
+        if (converted.isFile()) {
+            addNeoEvent("Launching " + game.title);
+            launchReadyRom(converted);
+            return;
+        }
+        RomEntry source = findRomEntryByName(game.setId + ".zip");
+        if (source == null) {
+            Toast.makeText(this, "The ROM ZIP for this game is not in the selected folder.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        addNeoEvent("Converting " + game.title);
+        convertRomFromFolder(game, source);
+    }
+
+    private void addNeoEvent(String message) {
+        if (message == null || message.trim().isEmpty()) return;
+        if (Thread.currentThread() != getMainLooper().getThread()) {
+            runOnUiThread(() -> addNeoEvent(message));
+            return;
+        }
+        neoEventMessages.add(message);
+        while (neoEventMessages.size() > 8) neoEventMessages.remove(0);
+        if (neoEventsList == null) return;
+        neoEventsList.removeAllViews();
+        for (String item : neoEventMessages) {
+            TextView line = neoLabel("> " + item, 10, false);
+            line.setPadding(dp(3), dp(3), dp(3), dp(2));
+            neoEventsList.addView(line);
+        }
+    }
+
+    private void loadNeoRagexBackground() {
+        Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
+        long request = ++neoBackgroundRequestId;
+        if (uri == null) {
+            if (neoBackgroundImage != null) neoBackgroundImage.setImageDrawable(null);
+            return;
+        }
+        Thread worker = new Thread(() -> {
+            Bitmap bitmap = null;
+            String error = null;
+            try {
+                bitmap = decodeSampledBitmap(uri, 1400, 2200);
+            } catch (Exception exception) {
+                error = exception.getMessage();
+            }
+            Bitmap result = bitmap;
+            String loadError = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || request != neoBackgroundRequestId
+                        || neoBackgroundImage == null) {
+                    if (result != null && !result.isRecycled()) result.recycle();
+                    return;
+                }
+                if (result != null) {
+                    Bitmap previous = neoBackgroundImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
+                            ? ((android.graphics.drawable.BitmapDrawable) neoBackgroundImage.getDrawable()).getBitmap()
+                            : null;
+                    neoBackgroundImage.setImageBitmap(result);
+                    if (previous != null && previous != result && !previous.isRecycled()) {
+                        previous.recycle();
+                    }
+                    addNeoEvent("Background loaded");
+                } else {
+                    addNeoEvent("Background could not load: " + (loadError == null ? "unknown error" : loadError));
+                }
+            });
+        }, "Geolith-Neo-background");
+        worker.start();
+    }
+
+    private void loadNeoPreview(GameCatalogEntry game) {
+        if (neoPreviewImage == null || neoPreviewPlaceholder == null) return;
+        neoSelectedGame = game;
+        if (neoSelectedGameLabel != null) {
+            neoSelectedGameLabel.setText(game == null ? "No game selected" : game.title);
+        }
+        long request = ++neoPreviewRequestId;
+        if (game == null) {
+            neoPreviewImage.setImageDrawable(null);
+            neoPreviewPlaceholder.setText("SELECT A GAME");
+            neoPreviewPlaceholder.setVisibility(View.VISIBLE);
+            return;
+        }
+        neoPreviewPlaceholder.setText("LOADING PREVIEW...");
+        neoPreviewPlaceholder.setVisibility(View.VISIBLE);
+        Thread worker = new Thread(() -> {
+            Bitmap bitmap = null;
+            try {
+                bitmap = decodeNeoPreview(game.setId);
+            } catch (Exception ignored) {
+            }
+            Bitmap result = bitmap;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || request != neoPreviewRequestId
+                        || neoPreviewImage == null || neoPreviewPlaceholder == null) {
+                    if (result != null && !result.isRecycled()) result.recycle();
+                    return;
+                }
+                Bitmap previous = neoPreviewImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
+                        ? ((android.graphics.drawable.BitmapDrawable) neoPreviewImage.getDrawable()).getBitmap()
+                        : null;
+                neoPreviewImage.setImageBitmap(result);
+                if (previous != null && previous != result && !previous.isRecycled()) {
+                    previous.recycle();
+                }
+                neoPreviewPlaceholder.setText(result == null ? "NO PREVIEW" : "");
+                neoPreviewPlaceholder.setVisibility(result == null ? View.VISIBLE : View.GONE);
+            });
+        }, "Geolith-Neo-preview");
+        worker.start();
+    }
+
+    private Bitmap decodeNeoPreview(String setId) throws IOException {
+        Uri previewsUri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+        if (previewsUri == null) return null;
+        String[] candidates = {setId.toLowerCase(Locale.ROOT) + ".webp",
+                setId.toLowerCase(Locale.ROOT) + ".png"};
+        for (String candidate : candidates) {
+            try (InputStream input = getContentResolver().openInputStream(previewsUri);
+                 java.util.zip.ZipInputStream zip = input == null ? null
+                         : new java.util.zip.ZipInputStream(input)) {
+                if (zip == null) throw new IOException("Could not open previews ZIP.");
+                java.util.zip.ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory() || entry.getName().contains("/")
+                            || !candidate.equalsIgnoreCase(entry.getName())) {
+                        continue;
+                    }
+                    byte[] bytes = readZipEntryLimited(zip, 8 * 1024 * 1024);
+                    return decodeBitmapBytes(bytes, 720, 504);
+                }
+            }
+        }
+        return null;
+    }
+
+    private byte[] readZipEntryLimited(InputStream input, int limit) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        int count;
+        int total = 0;
+        while ((count = input.read(buffer)) != -1) {
+            total += count;
+            if (total > limit) throw new IOException("Preview image is too large.");
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
+
+    private Bitmap decodeBitmapBytes(byte[] bytes, int maxWidth, int maxHeight) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = calculateInSampleSize(
+                bounds.outWidth, bounds.outHeight, maxWidth, maxHeight);
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+    }
+
+    private Bitmap decodeSampledBitmap(Uri uri, int maxWidth, int maxHeight) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("Could not open selected image.");
+            BitmapFactory.decodeStream(input, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IOException("Selected image could not be decoded.");
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = calculateInSampleSize(
+                bounds.outWidth, bounds.outHeight, maxWidth, maxHeight);
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("Could not reopen selected image.");
+            return BitmapFactory.decodeStream(input, null, options);
+        }
+    }
+
+    private int calculateInSampleSize(int width, int height, int maxWidth, int maxHeight) {
+        int sample = 1;
+        while ((width / sample) > maxWidth * 2 || (height / sample) > maxHeight * 2) {
+            sample *= 2;
+        }
+        return sample;
+    }
+
+    private final class NeoRagexPager extends HorizontalScrollView {
+        private float downX;
+        private float downY;
+        private int pageWidth;
+
+        NeoRagexPager(android.content.Context context) {
+            super(context);
+            setSmoothScrollingEnabled(true);
+        }
+
+        void setPageWidth(int width) {
+            pageWidth = Math.max(1, width);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downX = event.getX();
+                downY = event.getY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dx = event.getX() - downX;
+                float dy = event.getY() - downY;
+                if (Math.abs(dx) > dp(14) && Math.abs(dx) > Math.abs(dy)) {
+                    return true;
+                }
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dx = event.getX() - downX;
+                int target;
+                if (Math.abs(dx) > dp(48)) {
+                    target = dx < 0 ? 1 : 0;
+                } else {
+                    target = getScrollX() >= pageWidth / 2 ? 1 : 0;
+                }
+                smoothScrollTo(target * pageWidth, 0);
+                addNeoEvent(target == 0 ? "GAMES page" : "OPTIONS page");
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
     }
 
     private void showDefaultSkinPicker() {
@@ -753,6 +1333,9 @@ public final class MainActivity extends Activity {
         }
         if (romList != null && !folderPickerInProgress) {
             refreshRomLibrary();
+        }
+        if ("neoragex".equals(selectedMainTheme) && neoBackgroundImage != null) {
+            loadNeoRagexBackground();
         }
     }
 
@@ -1365,6 +1948,10 @@ public final class MainActivity extends Activity {
 
     private void renderRomCatalog() {
         if (romList == null || libraryStatus == null) return;
+        if ("neoragex".equals(selectedMainTheme)) {
+            renderNeoRagexCatalog();
+            return;
+        }
         romList.removeAllViews();
 
         if (gameCatalog.isEmpty()) {
@@ -1464,6 +2051,87 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
     }
 
+    private void renderNeoRagexCatalog() {
+        if (romList == null) return;
+        romList.removeAllViews();
+        if (gameCatalog.isEmpty()) {
+            addNeoEmptyRow("CATALOG UNAVAILABLE");
+            addNeoEvent("Game catalog unavailable");
+            return;
+        }
+
+        if (neoSelectedGame == null || !containsGameSet(neoSelectedGame.setId)) {
+            neoSelectedGame = gameCatalog.get(0);
+            loadNeoPreview(neoSelectedGame);
+        } else if (neoSelectedGameLabel != null
+                && !neoSelectedGame.title.contentEquals(neoSelectedGameLabel.getText())) {
+            loadNeoPreview(neoSelectedGame);
+        }
+
+        if (neoGameListHeading != null) {
+            neoGameListHeading.setText("GAMELIST (" + gameCatalog.size() + ")");
+        }
+
+        for (GameCatalogEntry game : gameCatalog) {
+            RomEntry source = findRomEntryByName(game.setId + ".zip");
+            File converted = getConvertedFile(game);
+            boolean available = converted.isFile() || source != null;
+            addNeoRagexGameRow(game, source, converted, available);
+        }
+        if (libraryStatus != null) {
+            libraryStatus.setText(gameCatalog.size() + " supported Neo Geo ROM sets");
+        }
+    }
+
+    private boolean containsGameSet(String setId) {
+        if (setId == null) return false;
+        for (GameCatalogEntry game : gameCatalog) {
+            if (setId.equals(game.setId)) return true;
+        }
+        return false;
+    }
+
+    private void addNeoEmptyRow(String title) {
+        TextView empty = neoLabel(title, 13, true);
+        empty.setPadding(dp(8), dp(12), dp(8), dp(12));
+        romList.addView(empty);
+    }
+
+    private void addNeoRagexGameRow(GameCatalogEntry game, RomEntry source,
+                                    File converted, boolean available) {
+        boolean converting = convertingRomSetIds.contains(game.setId);
+        boolean selected = neoSelectedGame != null
+                && neoSelectedGame.setId.equals(game.setId);
+        TextView row = neoLabel(game.title, 14, selected || available);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setSingleLine(true);
+        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.setPadding(dp(7), dp(2), dp(5), dp(2));
+        row.setBackgroundColor(selected ? Color.rgb(226, 222, 0) : Color.TRANSPARENT);
+        row.setTextColor(selected ? Color.rgb(5, 8, 25)
+                : (available ? primaryText : Color.rgb(115, 123, 157)));
+        row.setAlpha(converting ? 0.65f : 1f);
+        row.setMinHeight(dp(34));
+        row.setOnClickListener(view -> {
+            loadNeoPreview(game);
+            renderNeoRagexCatalog();
+            addNeoEvent("Selected " + game.title);
+        });
+        row.setOnLongClickListener(view -> {
+            if (converted != null && converted.isFile()) {
+                showConvertedRomActions(game, converted);
+                return true;
+            }
+            return false;
+        });
+        romList.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+        View divider = new View(this);
+        divider.setBackgroundColor(0x553c55a7);
+        romList.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+    }
+
     private File getConvertedFile(GameCatalogEntry game) {
         return new File(getConvertedDirectory(), game.setId + ".neo");
     }
@@ -1507,6 +2175,7 @@ public final class MainActivity extends Activity {
         if (sourceFolderUri == null) return;
         if (!convertingRomSetIds.add(setId)) return;
         renderRomCatalog();
+        addNeoEvent("Converting " + game.title);
 
         Thread worker = new Thread(() -> {
             File temporary = new File(getConvertedDirectory(), setId + ".tmp.neo");
@@ -1583,6 +2252,7 @@ public final class MainActivity extends Activity {
                 convertingRomSetIds.remove(setId);
                 renderRomCatalog();
                 if (converted) {
+                    addNeoEvent("Converted " + game.title);
                     Toast.makeText(this, "Converted " + game.title + " • launching",
                             Toast.LENGTH_SHORT).show();
                     launchReadyRom(destination);
@@ -1698,6 +2368,7 @@ public final class MainActivity extends Activity {
         try {
             biosUri = findBiosUriForSystem(systemType);
             region = inspectBiosRegion(biosUri, systemType);
+            addNeoEvent("Launching " + neoFile.getName());
             launchGeolithGame(neoFile, systemType, biosUri, region);
         } catch (IOException exception) {
             new AlertDialog.Builder(this)
@@ -1757,6 +2428,15 @@ public final class MainActivity extends Activity {
                 try {
                     saveNeoThemeAsset(data.getData(), data.getFlags(), requestCode);
                     updateNeoThemeAssetLabels();
+                    if ("neoragex".equals(selectedMainTheme)) {
+                        if (requestCode == REQUEST_SELECT_NEO_BACKGROUND) {
+                            loadNeoRagexBackground();
+                        } else if (neoSelectedGame != null) {
+                            loadNeoPreview(neoSelectedGame);
+                        }
+                        addNeoEvent(requestCode == REQUEST_SELECT_NEO_PREVIEWS
+                                ? "Preview archive changed" : "Background changed");
+                    }
                     Toast.makeText(this, requestCode == REQUEST_SELECT_NEO_PREVIEWS
                             ? "Previews ZIP saved." : "Background WebP saved.",
                             Toast.LENGTH_SHORT).show();
@@ -1773,6 +2453,7 @@ public final class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 try {
                     saveSelectedRomFolder(data.getData(), data.getFlags());
+                    addNeoEvent("ROM folder changed");
                     refreshRomLibrary();
                 } catch (Exception exception) {
                     Toast.makeText(this, "Could not remember this folder: "
