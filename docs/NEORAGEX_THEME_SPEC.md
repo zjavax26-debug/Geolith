@@ -1,14 +1,15 @@
 # NeoRAGEx-inspired theme specification
 
-Status: approved design. Phase 1 is implemented: the main THEME selector, the NeoRAGEx asset setup window, and persistent SAF selection for the previews ZIP and background WebP. The two-page NeoRAGEx layout, preview rendering, and startup animation are still pending.
+Status: implemented in code; release verification is in progress. Phase 1 (theme selection and persistent asset pickers) and Phase 2 (GAMES/OPTIONS pages, preview rendering, background rendering, horizontal navigation and first-page-only startup window animation) are implemented. Device testing is still pending.
 
 This document records the agreed design for a third Geolith presentation theme inspired by the visual layout of NeoRAGEx PC. It is a visual recreation only: Geolith will keep its own Android UI, game catalog, ROM conversion, emulation, Replay/TAS and input code. Do not import NeoRAGEx PC code or bundle its original assets.
 
 ## Implementation status
 
 - **Phase 1 — implemented:** main THEME selector (Default / NeoRAGEx), NeoRAGEx setup dialog, separate Default-only Skin and Mode menu entries, validation and persistent SAF read permissions for the preview ZIP and background WebP.
-- **Still pending:** NeoRAGEx GAMES/OPTIONS pages, selected-game preview rendering, background rendering, horizontal navigation, and the one-time GAMES-page startup border animation.
-- Until those remaining steps are implemented, choosing NeoRAGEx saves the theme choice and assets but retains the existing home layout as a temporary safe fallback.
+- **Phase 2 — implemented in code:** separate full-screen GAMES and OPTIONS pages; horizontal swipe/page navigation; catalog rows reuse Geolith's actual conversion and launch flow; preview image is loaded on demand from the ZIP by exact set ID, supporting WebP and PNG; background WebP is decoded to a screen-appropriate bitmap; OPTIONS exposes the existing MVS/AES, ROM folder, Replays, Rewind/TAS and theme-file controls; EVENTS records current session actions.
+- **Startup window animation — implemented in code:** a single Canvas/ValueAnimator intro traces the GAMELIST and PREVIEW frames on the first NeoRAGEx page only when the app process starts with NeoRAGEx selected. It does not animate OPTIONS or page transitions. It runs once and stops.
+- **Still pending:** signed-release verification and real-device checks for layout, gesture behavior, preview ZIP compatibility, background sizing and animation timing.
 
 ## 1. Theme selection and ownership
 
