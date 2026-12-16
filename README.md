@@ -47,7 +47,7 @@ There is no DAT import step: the supported game catalog and its conversion recip
 
 ## Interface themes
 
-The current home screen is the **Default** theme. Its Classic/Neon Skin and Auto/Light/Dark Mode options apply only to Default. A separate **NeoRAGEx** presentation theme is planned; it will be selected from the main **THEME** button, with its own preview-ZIP and background-image settings. Its two-page GAMES/OPTIONS layout and first-page-only startup window animation are specified in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md). This is a design specification, not an implemented feature yet.
+The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. Phase 1 of the **NeoRAGEx** theme is implemented: the main **THEME** button offers Default/NeoRAGEx, and the NeoRAGEx setup window stores a preview ZIP and background WebP with persistent Android file permissions. Until the two-page GAMES/OPTIONS layout and first-page-only startup animation are finished, the existing home screen remains a temporary fallback after selecting NeoRAGEx. The full plan is documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
 
 ## Replay
 
