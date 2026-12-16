@@ -10,6 +10,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -994,6 +997,15 @@ public final class MainActivity extends Activity {
             if (descriptor == null) throw new IOException("Android could not open the BIOS ZIP.");
             ParcelFileDescriptor duplicate =
                     ParcelFileDescriptor.dup(descriptor.getFileDescriptor());
+            try {
+                Os.lseek(duplicate.getFileDescriptor(), 0L, OsConstants.SEEK_SET);
+            } catch (ErrnoException exception) {
+                try {
+                    duplicate.close();
+                } catch (IOException ignored) {
+                }
+                throw new IOException("Could not rewind the selected BIOS ZIP.", exception);
+            }
             try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
                     new ParcelFileDescriptor.AutoCloseInputStream(duplicate))) {
                 if ("mvs".equalsIgnoreCase(systemType)) {
