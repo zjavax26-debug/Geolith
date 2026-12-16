@@ -440,6 +440,7 @@ public final class MainActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Choose ROM folder");
+        menu.getMenu().add("Change Theme");
         if ("default".equals(selectedMainTheme)) {
             menu.getMenu().add("Skin");
             menu.getMenu().add("Mode");
@@ -448,6 +449,10 @@ public final class MainActivity extends Activity {
             String itemTitle = item.getTitle().toString();
             if ("Choose ROM folder".equals(itemTitle)) {
                 openRomFolderPicker();
+                return true;
+            }
+            if ("Change Theme".equals(itemTitle)) {
+                showMainThemePicker();
                 return true;
             }
             if ("Skin".equals(itemTitle) && "default".equals(selectedMainTheme)) {
@@ -536,11 +541,12 @@ public final class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
                 return;
             }
+            boolean alreadyUsingNeoRagex = "neoragex".equals(selectedMainTheme);
             selectedMainTheme = "neoragex";
             getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                     .edit().putString(PREF_MAIN_UI_THEME, selectedMainTheme).apply();
             neoRagexConfigDialog.dismiss();
-            if ("neoragex".equals(selectedMainTheme)) {
+            if (alreadyUsingNeoRagex) {
                 loadNeoRagexBackground();
                 if (neoSelectedGame != null) loadNeoPreview(neoSelectedGame);
                 addNeoEvent("Theme files updated");
@@ -551,6 +557,11 @@ public final class MainActivity extends Activity {
     }
 
     private void buildNeoRagexUi() {
+        libraryStatus = new TextView(this);
+        libraryStatus.setVisibility(View.GONE);
+        folderStatus = new TextView(this);
+        folderStatus.setVisibility(View.GONE);
+
         neoRoot = new FrameLayout(this);
         neoRoot.setBackgroundColor(Color.rgb(2, 5, 22));
 
@@ -693,6 +704,32 @@ public final class MainActivity extends Activity {
         addNeoOption(options, "MACHINE SETTINGS", this::showNeoMachineSettings);
         addNeoOption(options, "REPLAY & TAS", this::showReplayWindow);
         addNeoOption(options, "THEME FILES", this::showNeoRagexConfigDialog);
+        LinearLayout quickToggles = new LinearLayout(this);
+        quickToggles.setOrientation(LinearLayout.HORIZONTAL);
+        CheckBox neoRewind = new CheckBox(this);
+        neoRewind.setText("REWIND");
+        neoRewind.setTextColor(primaryText);
+        neoRewind.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
+        neoRewind.setTextSize(11);
+        neoRewind.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true));
+        neoRewind.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE).edit()
+                        .putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked).apply());
+        CheckBox neoTas = new CheckBox(this);
+        neoTas.setText("TAS");
+        neoTas.setTextColor(primaryText);
+        neoTas.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
+        neoTas.setTextSize(11);
+        neoTas.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true));
+        neoTas.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE).edit()
+                        .putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked).apply());
+        quickToggles.addView(neoRewind, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        quickToggles.addView(neoTas, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        options.addView(quickToggles, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         optionsWindow.addView(options, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
@@ -1912,8 +1949,13 @@ public final class MainActivity extends Activity {
                     gameCatalog = new ArrayList<>();
                     currentRomEntries = new ArrayList<>();
                     libraryStatus.setText("Could not load the Geolith game catalog.");
-                    addInfoCard(romList, "Game catalog unavailable", loadCatalogError);
-                    setRomListViewportHeight(1);
+                    if ("neoragex".equals(selectedMainTheme)) {
+                        addNeoEmptyRow("CATALOG UNAVAILABLE");
+                        addNeoEvent("Catalog error: " + loadCatalogError);
+                    } else {
+                        addInfoCard(romList, "Game catalog unavailable", loadCatalogError);
+                        setRomListViewportHeight(1);
+                    }
                     return;
                 }
 
@@ -2080,6 +2122,9 @@ public final class MainActivity extends Activity {
         }
         if (libraryStatus != null) {
             libraryStatus.setText(gameCatalog.size() + " supported Neo Geo ROM sets");
+        }
+        if (neoEventsList != null) {
+            addNeoEvent("Game catalog ready: " + gameCatalog.size() + " sets");
         }
     }
 
