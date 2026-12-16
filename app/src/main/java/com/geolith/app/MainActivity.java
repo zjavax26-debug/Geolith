@@ -140,6 +140,23 @@ public final class MainActivity extends Activity {
                         .apply());
         content.addView(rewindToggle);
 
+        CheckBox tasControlsToggle = new CheckBox(this);
+        tasControlsToggle.setText("Show TAS buttons");
+        tasControlsToggle.setTextColor(primaryText);
+        tasControlsToggle.setTextSize(14);
+        tasControlsToggle.setButtonTintList(
+                android.content.res.ColorStateList.valueOf(accentColor));
+        boolean tasControlsEnabled = getSharedPreferences(
+                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
+        tasControlsToggle.setChecked(tasControlsEnabled);
+        tasControlsToggle.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                        .edit().putBoolean(
+                                GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked)
+                        .apply());
+        content.addView(tasControlsToggle);
+
         TextView modeLabel = new TextView(this);
         modeLabel.setText("Default system mode");
         modeLabel.setTextColor(secondaryText);
