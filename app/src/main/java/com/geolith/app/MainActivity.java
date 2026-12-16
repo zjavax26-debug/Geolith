@@ -25,6 +25,8 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -78,8 +80,9 @@ public final class MainActivity extends Activity {
     private CheckBox tasControlsToggle;
     private Button arcadeModeButton;
     private Button consoleModeButton;
-    private LinearLayout replayPanel;
     private Button replaysButton;
+    private Button themeButton;
+    private AlertDialog replayDialog;
     private boolean folderPickerInProgress;
     private List<RomEntry> currentRomEntries = new ArrayList<>();
     private List<GameCatalogEntry> gameCatalog = new ArrayList<>();
@@ -102,15 +105,16 @@ public final class MainActivity extends Activity {
         applyAppearanceColors();
         applySystemBarColors();
 
-        ScrollView scrollView = new ScrollView(this);
-        scrollView.setFillViewport(true);
-        scrollView.setBackgroundColor(backgroundColor);
-
+        // The home screen itself never scrolls. Only the game list has a
+        // ScrollView, while the controls remain fixed at the bottom.
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(22), dp(20), dp(24));
+        content.setBackgroundColor(backgroundColor);
+        content.setPadding(dp(20), dp(10), dp(20), dp(10));
+        content.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -120,7 +124,7 @@ public final class MainActivity extends Activity {
         title.setTextSize(30);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         Button menuButton = createButton("⋮", false);
         menuButton.setTextSize(25);
@@ -128,10 +132,10 @@ public final class MainActivity extends Activity {
         menuButton.setPadding(dp(6), 0, dp(6), dp(4));
         menuButton.setContentDescription("More options");
         menuButton.setOnClickListener(view -> showMainMenu(menuButton));
-        header.addView(menuButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        content.addView(header);
+        header.addView(menuButton, new LinearLayout.LayoutParams(dp(48), dp(46)));
+        content.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
 
-        // Search
         romSearch = new EditText(this);
         romSearch.setSingleLine(true);
         romSearch.setHint("Buscar juego...");
@@ -146,9 +150,9 @@ public final class MainActivity extends Activity {
         romSearch.setCompoundDrawableTintList(
                 android.content.res.ColorStateList.valueOf(secondaryText));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
-        searchParams.topMargin = dp(18);
-        searchParams.bottomMargin = dp(16);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
+        searchParams.topMargin = dp(10);
+        searchParams.bottomMargin = dp(10);
         content.addView(romSearch, searchParams);
         romSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start,
@@ -160,18 +164,17 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable text) { }
         });
 
-        // Arcade / Console
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         arcadeModeButton = createButton("ARCADE", true);
         consoleModeButton = createButton("CONSOLE", false);
         LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(
-                0, dp(56), 1f);
-        modeParams.setMargins(0, 0, dp(8), dp(16));
+                0, dp(50), 1f);
+        modeParams.setMargins(0, 0, dp(6), 0);
         modeRow.addView(arcadeModeButton, modeParams);
         LinearLayout.LayoutParams consoleParams = new LinearLayout.LayoutParams(
-                0, dp(56), 1f);
-        consoleParams.setMargins(dp(8), 0, 0, dp(16));
+                0, dp(50), 1f);
+        consoleParams.setMargins(dp(6), 0, 0, 0);
         modeRow.addView(consoleModeButton, consoleParams);
 
         String savedMode = getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
@@ -180,19 +183,20 @@ public final class MainActivity extends Activity {
         arcadeModeButton.setOnClickListener(view -> setSystemMode("mvs"));
         consoleModeButton.setOnClickListener(view -> setSystemMode("aes"));
         updateSystemModeButtons();
-        content.addView(modeRow);
+        LinearLayout.LayoutParams modeRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        modeRowParams.bottomMargin = dp(10);
+        content.addView(modeRow, modeRowParams);
 
-        // Game list: no extra explanation or per-ROM status text.
         libraryStatus = new TextView(this);
         libraryStatus.setVisibility(View.GONE);
         content.addView(libraryStatus);
-
         folderStatus = new TextView(this);
         folderStatus.setVisibility(View.GONE);
         content.addView(folderStatus);
 
         LinearLayout gameCard = createCard();
-        gameCard.setPadding(dp(12), dp(5), dp(12), dp(5));
+        gameCard.setPadding(dp(8), dp(4), dp(8), dp(4));
         romList = new LinearLayout(this);
         romList.setOrientation(LinearLayout.VERTICAL);
         romListScroll = new ScrollView(this);
@@ -205,26 +209,32 @@ public final class MainActivity extends Activity {
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
         gameCard.addView(romListScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52 * 5)));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams gameCardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gameCardParams.bottomMargin = dp(14);
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        gameCardParams.bottomMargin = dp(10);
         content.addView(gameCard, gameCardParams);
 
-        // Quick toggles
         LinearLayout toggleRow = new LinearLayout(this);
         toggleRow.setOrientation(LinearLayout.HORIZONTAL);
         rewindToggle = createCheckToggle("REWIND");
         tasControlsToggle = createCheckToggle("TAS");
-        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
-                0, dp(52), 1f);
-        toggleParams.setMargins(0, 0, dp(7), dp(14));
-        toggleRow.addView(rewindToggle, toggleParams);
-        LinearLayout.LayoutParams tasParams = new LinearLayout.LayoutParams(
-                0, dp(52), 1f);
-        tasParams.setMargins(dp(7), 0, 0, dp(14));
-        toggleRow.addView(tasControlsToggle, tasParams);
-        content.addView(toggleRow);
+        themeButton = createButton("THEME", false); // Visible placeholder; no action yet.
+        LinearLayout.LayoutParams quickActionParams = new LinearLayout.LayoutParams(
+                0, dp(50), 1f);
+        quickActionParams.setMargins(0, 0, dp(5), dp(10));
+        toggleRow.addView(rewindToggle, quickActionParams);
+        LinearLayout.LayoutParams tasQuickParams = new LinearLayout.LayoutParams(
+                0, dp(50), 1f);
+        tasQuickParams.setMargins(dp(5), 0, dp(5), dp(10));
+        toggleRow.addView(tasControlsToggle, tasQuickParams);
+        LinearLayout.LayoutParams themeQuickParams = new LinearLayout.LayoutParams(
+                0, dp(50), 1f);
+        themeQuickParams.setMargins(dp(5), 0, 0, dp(10));
+        toggleRow.addView(themeButton, themeQuickParams);
+        content.addView(toggleRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
 
         boolean rewindEnabled = getSharedPreferences(
                 GeolithActivity.PREFS_NAME, MODE_PRIVATE)
@@ -244,51 +254,12 @@ public final class MainActivity extends Activity {
                         .edit().putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked)
                         .apply());
 
-        // Replays stay out of the way until opened.
-        replaysButton = createButton("REPLAYS  ▾", false);
+        replaysButton = createButton("REPLAYS", false);
         addButtonTo(content, replaysButton);
-        replayPanel = new LinearLayout(this);
-        replayPanel.setOrientation(LinearLayout.VERTICAL);
-        replayPanel.setVisibility(View.GONE);
+        replaysButton.setOnClickListener(view -> showReplayWindow());
 
-        LinearLayout replayActions = new LinearLayout(this);
-        replayActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button importReplayButton = createButton("IMPORT", true);
-        importReplayButton.setOnClickListener(view -> openReplayPicker());
-        Button refreshReplayButton = createButton("REFRESH", false);
-        refreshReplayButton.setOnClickListener(view -> refreshReplayLibrary());
-        LinearLayout.LayoutParams replayActionParams = new LinearLayout.LayoutParams(
-                0, dp(46), 1f);
-        replayActionParams.setMargins(0, 0, dp(5), dp(8));
-        replayActions.addView(importReplayButton, replayActionParams);
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
-                0, dp(46), 1f);
-        refreshParams.setMargins(dp(5), 0, 0, dp(8));
-        replayActions.addView(refreshReplayButton, refreshParams);
-        replayPanel.addView(replayActions);
-
-        replayLibraryStatus = new TextView(this);
-        replayLibraryStatus.setTextColor(secondaryText);
-        replayLibraryStatus.setTextSize(12);
-        replayLibraryStatus.setPadding(dp(2), dp(2), dp(2), dp(8));
-        replayPanel.addView(replayLibraryStatus);
-        replayList = new LinearLayout(this);
-        replayList.setOrientation(LinearLayout.VERTICAL);
-        replayPanel.addView(replayList);
-        content.addView(replayPanel);
-
-        replaysButton.setOnClickListener(view -> {
-            boolean expand = replayPanel.getVisibility() != View.VISIBLE;
-            replayPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
-            replaysButton.setText(expand ? "REPLAYS  ▴" : "REPLAYS  ▾");
-            if (expand) refreshReplayLibrary();
-        });
-
-        scrollView.addView(content);
-        setContentView(scrollView);
-
+        setContentView(content);
         refreshRomLibrary();
-        refreshReplayLibrary();
     }
 
     private void loadAppearancePreferences() {
@@ -409,22 +380,15 @@ public final class MainActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Choose ROM folder");
-        menu.getMenu().add("Skin: " + ("neon".equals(selectedSkin) ? "Neon" : "Classic"));
-        String modeLabel = "auto".equals(selectedThemeMode) ? "Auto"
-                : ("light".equals(selectedThemeMode) ? "Light" : "Dark");
-        menu.getMenu().add("Mode: " + modeLabel);
+        menu.getMenu().add("Theme");
         menu.setOnMenuItemClickListener(item -> {
             String itemTitle = item.getTitle().toString();
-            if (itemTitle.startsWith("Choose ROM folder")) {
+            if ("Choose ROM folder".equals(itemTitle)) {
                 openRomFolderPicker();
                 return true;
             }
-            if (itemTitle.startsWith("Skin:")) {
-                showSkinPicker();
-                return true;
-            }
-            if (itemTitle.startsWith("Mode:")) {
-                showThemeModePicker();
+            if ("Theme".equals(itemTitle)) {
+                showThemeWindow();
                 return true;
             }
             return false;
@@ -432,43 +396,148 @@ public final class MainActivity extends Activity {
         menu.show();
     }
 
-    private void showSkinPicker() {
-        String[] skins = {"Classic", "Neon"};
-        int checked = "neon".equals(selectedSkin) ? 1 : 0;
+    private void showThemeWindow() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        TextView skinHeading = new TextView(this);
+        skinHeading.setText("SKIN");
+        skinHeading.setTextColor(primaryText);
+        skinHeading.setTextSize(12);
+        skinHeading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        content.addView(skinHeading);
+
+        RadioGroup skinGroup = new RadioGroup(this);
+        skinGroup.setOrientation(RadioGroup.VERTICAL);
+        RadioButton classic = new RadioButton(this);
+        classic.setId(9201);
+        classic.setText("Classic");
+        classic.setTextColor(primaryText);
+        RadioButton neon = new RadioButton(this);
+        neon.setId(9202);
+        neon.setText("Neon");
+        neon.setTextColor(primaryText);
+        skinGroup.addView(classic);
+        skinGroup.addView(neon);
+        skinGroup.check("neon".equals(selectedSkin) ? neon.getId() : classic.getId());
+        content.addView(skinGroup);
+
+        TextView modeHeading = new TextView(this);
+        modeHeading.setText("MODE");
+        modeHeading.setTextColor(primaryText);
+        modeHeading.setTextSize(12);
+        modeHeading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        modeHeading.setPadding(0, dp(12), 0, 0);
+        content.addView(modeHeading);
+
+        RadioGroup modeGroup = new RadioGroup(this);
+        modeGroup.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton automatic = new RadioButton(this);
+        automatic.setId(9211);
+        automatic.setText("Auto");
+        automatic.setTextColor(primaryText);
+        RadioButton light = new RadioButton(this);
+        light.setId(9212);
+        light.setText("Light");
+        light.setTextColor(primaryText);
+        RadioButton dark = new RadioButton(this);
+        dark.setId(9213);
+        dark.setText("Dark");
+        dark.setTextColor(primaryText);
+        modeGroup.addView(automatic, new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        modeGroup.addView(light, new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        modeGroup.addView(dark, new RadioGroup.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int modeId = "light".equals(selectedThemeMode) ? light.getId()
+                : ("dark".equals(selectedThemeMode) ? dark.getId() : automatic.getId());
+        modeGroup.check(modeId);
+        content.addView(modeGroup);
+
         new AlertDialog.Builder(this)
-                .setTitle("Skin")
-                .setSingleChoiceItems(skins, checked, (dialog, which) -> {
-                    selectedSkin = which == 1 ? "neon" : "classic";
+                .setTitle("THEME")
+                .setView(content)
+                .setPositiveButton("APPLY", (dialog, which) -> {
+                    selectedSkin = skinGroup.getCheckedRadioButtonId() == neon.getId()
+                            ? "neon" : "classic";
+                    int checkedMode = modeGroup.getCheckedRadioButtonId();
+                    selectedThemeMode = checkedMode == light.getId() ? "light"
+                            : (checkedMode == dark.getId() ? "dark" : "auto");
                     getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                            .edit().putString(PREF_UI_SKIN, selectedSkin).apply();
-                    dialog.dismiss();
+                            .edit()
+                            .putString(PREF_UI_SKIN, selectedSkin)
+                            .putString(PREF_THEME_MODE, selectedThemeMode)
+                            .apply();
                     recreate();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("CANCEL", null)
                 .show();
     }
 
-    private void showThemeModePicker() {
-        String[] modes = {"Auto", "Light", "Dark"};
-        int checked = "light".equals(selectedThemeMode) ? 1
-                : ("dark".equals(selectedThemeMode) ? 2 : 0);
-        new AlertDialog.Builder(this)
-                .setTitle("Mode")
-                .setSingleChoiceItems(modes, checked, (dialog, which) -> {
-                    selectedThemeMode = which == 1 ? "light" : (which == 2 ? "dark" : "auto");
-                    getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                            .edit().putString(PREF_THEME_MODE, selectedThemeMode).apply();
-                    dialog.dismiss();
-                    recreate();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    private void showReplayWindow() {
+        if (replayDialog != null && replayDialog.isShowing()) {
+            return;
+        }
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(6), dp(4), dp(6), dp(4));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button importButton = createButton("IMPORT", true);
+        importButton.setOnClickListener(view -> openReplayPicker());
+        Button refreshButton = createButton("REFRESH", false);
+        refreshButton.setOnClickListener(view -> refreshReplayLibrary());
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                0, dp(46), 1f);
+        actionParams.setMargins(0, 0, dp(5), dp(8));
+        actions.addView(importButton, actionParams);
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
+                0, dp(46), 1f);
+        refreshParams.setMargins(dp(5), 0, 0, dp(8));
+        actions.addView(refreshButton, refreshParams);
+        content.addView(actions);
+
+        replayLibraryStatus = new TextView(this);
+        replayLibraryStatus.setTextColor(secondaryText);
+        replayLibraryStatus.setTextSize(12);
+        replayLibraryStatus.setPadding(dp(2), dp(2), dp(2), dp(8));
+        content.addView(replayLibraryStatus);
+
+        replayList = new LinearLayout(this);
+        replayList.setOrientation(LinearLayout.VERTICAL);
+        ScrollView replayScroll = new ScrollView(this);
+        replayScroll.setFillViewport(false);
+        replayScroll.setVerticalScrollBarEnabled(true);
+        replayScroll.setScrollbarFadingEnabled(false);
+        replayScroll.addView(replayList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        content.addView(replayScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+
+        replayDialog = new AlertDialog.Builder(this)
+                .setTitle("REPLAYS")
+                .setView(content)
+                .setNegativeButton("CLOSE", null)
+                .create();
+        replayDialog.setOnDismissListener(dialog -> {
+            replayDialog = null;
+            replayList = null;
+            replayLibraryStatus = null;
+        });
+        replayDialog.show();
+        refreshReplayLibrary();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshReplayLibrary();
+        if (replayDialog != null && replayDialog.isShowing()) {
+            refreshReplayLibrary();
+        }
         if (romList != null && !folderPickerInProgress) {
             refreshRomLibrary();
         }
@@ -493,7 +562,9 @@ public final class MainActivity extends Activity {
             final List<File> loadedFiles = files;
             final String loadError = error;
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed()
+                        || replayDialog == null || !replayDialog.isShowing()
+                        || replayList == null || replayLibraryStatus == null) return;
                 replayList.removeAllViews();
                 if (loadError != null) {
                     replayLibraryStatus.setText("Replay Library unavailable.");
@@ -1107,9 +1178,9 @@ public final class MainActivity extends Activity {
 
     private void setRomListViewportHeight(int itemCount) {
         if (romListScroll == null) return;
-        int visibleRows = Math.max(1, Math.min(10, itemCount));
         ViewGroup.LayoutParams params = romListScroll.getLayoutParams();
-        params.height = dp(visibleRows * 51);
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.height = ViewGroup.LayoutParams.MATCH_PARENT;
         romListScroll.setLayoutParams(params);
     }
 
