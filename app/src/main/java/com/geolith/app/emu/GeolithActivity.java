@@ -57,6 +57,7 @@ import java.util.Locale;
 public final class GeolithActivity extends Activity implements SurfaceHolder.Callback {
     public static final String PREFS_NAME = "geolith_preferences";
     public static final String PREF_REWIND_ENABLED = "rewind_enabled";
+    public static final String PREF_TAS_CONTROLS_ENABLED = "tas_controls_enabled";
     public static final String EXTRA_BIOS_URI = "com.geolith.app.extra.BIOS_URI";
     public static final String EXTRA_NEO_PATH = "com.geolith.app.extra.NEO_PATH";
     public static final String EXTRA_SYSTEM_DIRECTORY = "com.geolith.app.extra.SYSTEM_DIRECTORY";
@@ -152,6 +153,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private String biosUri;
     private ParcelFileDescriptor biosDescriptor;
     private volatile boolean rewindFeatureEnabled;
+    private boolean tasControlsEnabled;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -166,6 +168,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         biosUri = getIntent().getStringExtra(EXTRA_BIOS_URI);
         rewindFeatureEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(PREF_REWIND_ENABLED, true);
+        tasControlsEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(PREF_TAS_CONTROLS_ENABLED, true);
 
         if (systemType == null) systemType = "aes";
         if (region == null) region = "eu";
@@ -225,6 +229,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         replayScroll.addView(replayBar, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.WRAP_CONTENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
+        replayScroll.setVisibility(tasControlsEnabled ? View.VISIBLE : View.GONE);
 
         FrameLayout.LayoutParams replayParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -232,6 +237,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         replayParams.setMargins(dp(4), dp(50), dp(4), 0);
         root.addView(replayScroll, replayParams);
+
+        // Rewind is a separate live-game control, not part of Replay/TAS.
+        LinearLayout rewindControls = buildRewindControls();
+        FrameLayout.LayoutParams rewindControlsParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        rewindControlsParams.setMargins(0, dp(56), dp(8), 0);
+        root.addView(rewindControls, rewindControlsParams);
 
         // Measure the actual bottom control panel after layout, then use only
         // the free vertical space above it for Replay/TAS. This adapts to
@@ -361,20 +375,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 transportParams.width, transportParams.height));
         panel.addView(transportRow);
 
-        LinearLayout rewindRow = new LinearLayout(this);
-        rewindRow.setOrientation(LinearLayout.HORIZONTAL);
-        rewindRow.setGravity(Gravity.CENTER);
-        rewindButton = makeButton("REWIND STEP");
-        continueButton = makeButton("CONTINUE");
-        LinearLayout.LayoutParams rewindParams = new LinearLayout.LayoutParams(
-                dp(112), dp(36));
-        rewindParams.setMargins(dp(2), 0, dp(2), dp(3));
-        rewindRow.addView(rewindButton, new LinearLayout.LayoutParams(
-                rewindParams.width, rewindParams.height));
-        rewindRow.addView(continueButton, new LinearLayout.LayoutParams(
-                rewindParams.width, rewindParams.height));
-        panel.addView(rewindRow);
-
         LinearLayout timelineRow = new LinearLayout(this);
         timelineRow.setOrientation(LinearLayout.HORIZONTAL);
         timelineRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -471,8 +471,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         loadStateButton.setOnClickListener(view -> showSaveStateSlotPicker(false));
         pauseButton.setOnClickListener(view -> togglePause());
         frameAdvanceButton.setOnClickListener(view -> requestFrameAdvance());
-        rewindButton.setOnClickListener(view -> requestRewind());
-        continueButton.setOnClickListener(view -> continueFromRewind());
         branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
         branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
         editFrameButton.setOnClickListener(view -> showInputRangeEditor());
@@ -482,13 +480,35 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         replayPlayButton.setEnabled(false);
         pauseButton.setEnabled(false);
         frameAdvanceButton.setEnabled(false);
-        rewindButton.setEnabled(false);
-        continueButton.setEnabled(false);
         branchPlayerOneButton.setEnabled(false);
         branchPlayerTwoButton.setEnabled(false);
         editFrameButton.setEnabled(false);
         editEventsButton.setEnabled(false);
         return panel;
+    }
+
+    private LinearLayout buildRewindControls() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+        row.setBackgroundColor(0xcc171b22);
+
+        rewindButton = makeButton("REWIND");
+        continueButton = makeButton("CONTINUE");
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                dp(96), dp(36));
+        buttonParams.setMargins(dp(2), 0, dp(2), 0);
+        row.addView(rewindButton, new LinearLayout.LayoutParams(
+                buttonParams.width, buttonParams.height));
+        row.addView(continueButton, new LinearLayout.LayoutParams(
+                buttonParams.width, buttonParams.height));
+
+        rewindButton.setOnClickListener(view -> requestRewind());
+        continueButton.setOnClickListener(view -> continueFromRewind());
+        rewindButton.setEnabled(false);
+        continueButton.setEnabled(false);
+        return row;
     }
 
     private void togglePause() {
@@ -1505,6 +1525,39 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 } while (drained >= rewindDiscardedAudio.length);
             }
 
+            /*
+             * Loading a save state restores the machine registers but does not
+             * ask the libretro core to emit a new video frame. Render one
+             * neutral frame to refresh its video buffer, then restore the exact
+             * target state before presenting that buffer. The displayed image
+             * changes immediately while gameplay remains paused at the chosen
+             * checkpoint.
+             */
+            byte[] displayState = GeolithNative.serializeState();
+            if (displayState == null || displayState.length == 0) {
+                throw new IOException("Geolith could not preserve the selected rewind frame for display.");
+            }
+            try {
+                long refreshFrame = GeolithNative.runFrame(0, 0);
+                if (refreshFrame < 0) {
+                    throw new IOException("Geolith could not refresh the restored video frame.");
+                }
+                int drained;
+                do {
+                    drained = GeolithNative.readAudio(rewindDiscardedAudio);
+                } while (drained >= rewindDiscardedAudio.length);
+
+                if (!GeolithNative.unserializeState(displayState)) {
+                    String reason = GeolithNative.getLastError();
+                    throw new IOException(reason == null || reason.isEmpty()
+                            ? "Geolith could not restore the exact paused rewind state."
+                            : reason);
+                }
+                if (rewindNativeFrameOffsetKnown) rewindNativeFrameOffset++;
+            } finally {
+                java.util.Arrays.fill(displayState, (byte) 0);
+            }
+
             rewindBuffer.setCurrentFrame(plan.getTargetFrame());
             lastExecutedFrameIndex = plan.getTargetFrame() - 1L
                     + (rewindNativeFrameOffsetKnown ? rewindNativeFrameOffset : 0L);
@@ -1565,7 +1618,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (rewindButton != null) {
-                rewindButton.setText("REWIND STEP");
+                rewindButton.setText("REWIND");
                 boolean allowed = coreStarted && running && isRewindModeEligible()
                         && rewindBuffer.isActive()
                         && rewindBuffer.canStepBackOneCheckpoint()
