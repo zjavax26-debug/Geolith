@@ -1290,6 +1290,8 @@ public final class MainActivity extends Activity {
 
     private void convertRomFromFolder(GameCatalogEntry game, RomEntry entry) {
         final String setId = game.setId;
+        final Uri sourceFolderUri = getSavedRomFolderUri();
+        if (sourceFolderUri == null) return;
         if (!convertingRomSetIds.add(setId)) return;
         renderRomCatalog();
 
@@ -1332,6 +1334,10 @@ public final class MainActivity extends Activity {
                     }
                     if (!temporary.isFile() || temporary.length() == 0L) {
                         throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
+                    }
+                    Uri activeFolderUri = getSavedRomFolderUri();
+                    if (activeFolderUri == null || !activeFolderUri.equals(sourceFolderUri)) {
+                        throw new IOException("The ROM folder changed during conversion. Select the game again.");
                     }
                     Files.move(temporary.toPath(), destination.toPath(),
                             StandardCopyOption.REPLACE_EXISTING);
