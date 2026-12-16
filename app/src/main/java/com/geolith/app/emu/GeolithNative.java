@@ -34,6 +34,12 @@ public final class GeolithNative {
         return nativeGetLithogenGameCount();
     }
 
+    /** Returns {set ID, real game title, parent set ID} from Lithogen's catalog. */
+    public static String[] getLithogenGameInfo(int index) {
+        requireLoaded();
+        return nativeGetLithogenGameInfo(index);
+    }
+
     public static int findLithogenGame(String setId) {
         requireLoaded();
         return nativeFindLithogenGame(setId);
@@ -76,6 +82,7 @@ public final class GeolithNative {
 
     private static native String nativeGetLithogenVersion();
     private static native int nativeGetLithogenGameCount();
+    private static native String[] nativeGetLithogenGameInfo(int index);
     private static native int nativeFindLithogenGame(String setName);
     private static native String nativeGetLithogenParent(String setName);
     private static native int nativeGetGeolithApiVersion();
