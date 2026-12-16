@@ -114,8 +114,18 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetLithogenGameInfo(
     (*env)->DeleteLocalRef(env, string_class);
     if (result == NULL) return NULL;
 
+    /* Some compact display titles in the upstream metadata table reach
+     * their fixed 32-character limit. In that case prefer the complete
+     * MAME description so the catalog does not show cut-off game names.
+     */
+    const char *display_title = game.title;
+    if (strlen(display_title) >= 32 && game.mame_title &&
+            strlen(game.mame_title) > strlen(display_title)) {
+        display_title = game.mame_title;
+    }
+
     jstring set_id = (*env)->NewStringUTF(env, game.name);
-    jstring title = (*env)->NewStringUTF(env, game.title);
+    jstring title = (*env)->NewStringUTF(env, display_title);
     jstring parent = (*env)->NewStringUTF(env, game.parent ? game.parent : "");
     if (set_id == NULL || title == NULL || parent == NULL) {
         if (set_id) (*env)->DeleteLocalRef(env, set_id);
