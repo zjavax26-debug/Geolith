@@ -872,6 +872,39 @@ public final class MainActivity extends Activity {
         return new File(getConvertedDirectory(), (setId == null ? "invalid_rom" : setId) + ".neo");
     }
 
+    private RomEntry findRomEntryByName(String fileName) {
+        for (RomEntry entry : currentRomEntries) {
+            if (entry.name.equalsIgnoreCase(fileName)) return entry;
+        }
+        return null;
+    }
+
+    private void addAuxiliaryZipDescriptor(String fileName, Uri primaryUri,
+                                             List<Uri> openedUris,
+                                             List<ParcelFileDescriptor> descriptors,
+                                             List<Integer> fileDescriptors)
+            throws IOException {
+        RomEntry auxiliary = findRomEntryByName(fileName);
+        if (auxiliary == null || auxiliary.uri.equals(primaryUri)
+                || openedUris.contains(auxiliary.uri)) {
+            return;
+        }
+        ParcelFileDescriptor descriptor =
+                getContentResolver().openFileDescriptor(auxiliary.uri, "r");
+        if (descriptor == null) {
+            throw new IOException("Android could not open auxiliary archive " + fileName + ".");
+        }
+        openedUris.add(auxiliary.uri);
+        descriptors.add(descriptor);
+        fileDescriptors.add(descriptor.getFd());
+    }
+
+    private static int[] toIntArray(List<Integer> values) {
+        int[] result = new int[values.size()];
+        for (int i = 0; i < values.size(); i++) result[i] = values.get(i);
+        return result;
+    }
+
     private void confirmRomConversion(RomEntry entry) {
         String setId = getRomSetId(entry);
         if (setId == null) {
@@ -905,17 +938,42 @@ public final class MainActivity extends Activity {
                 if (GeolithNative.findLithogenGame(setId) < 0) {
                     throw new IOException("This set is not in the Lithogen conversion database: " + setId + ".");
                 }
-                // Pass the open SAF descriptor directly; never stage the source ZIP.
-                String result = GeolithNative.convertRomZipToNeo(
-                        descriptor.getFd(), temporary.getAbsolutePath(), setId);
-                success = result != null && result.startsWith("OK:");
-                if (!success) throw new IOException(result == null
-                        ? "Lithogen returned no conversion result." : result);
-                if (!temporary.isFile() || temporary.length() == 0L) {
-                    throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
+
+                ArrayList<ParcelFileDescriptor> auxiliaryDescriptors = new ArrayList<>();
+                try {
+                    ArrayList<Uri> openedUris = new ArrayList<>();
+                    ArrayList<Integer> auxiliaryFileDescriptors = new ArrayList<>();
+                    // Clone/hack sets can depend on ROMs stored in their parent ZIP.
+                    String parentSet = GeolithNative.getLithogenParent(setId);
+                    if (parentSet != null && !parentSet.trim().isEmpty()) {
+                        addAuxiliaryZipDescriptor(parentSet + ".zip", entry.uri,
+                                openedUris, auxiliaryDescriptors, auxiliaryFileDescriptors);
+                    }
+                    // Some Lithogen recipes also use files from the standard MVS BIOS archive.
+                    addAuxiliaryZipDescriptor("neogeo.zip", entry.uri,
+                            openedUris, auxiliaryDescriptors, auxiliaryFileDescriptors);
+
+                    // All source archives remain in the selected folder and are read
+                    // through their already-open SAF descriptors; nothing is staged.
+                    String result = GeolithNative.convertRomZipToNeo(
+                            descriptor.getFd(), toIntArray(auxiliaryFileDescriptors),
+                            temporary.getAbsolutePath(), setId);
+                    success = result != null && result.startsWith("OK:");
+                    if (!success) throw new IOException(result == null
+                            ? "Lithogen returned no conversion result." : result);
+                    if (!temporary.isFile() || temporary.length() == 0L) {
+                        throw new IOException("Lithogen reported success but did not create a valid .NEO file.");
+                    }
+                    Files.move(temporary.toPath(), destination.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                } finally {
+                    for (ParcelFileDescriptor auxiliary : auxiliaryDescriptors) {
+                        try {
+                            auxiliary.close();
+                        } catch (IOException ignored) {
+                        }
+                    }
                 }
-                Files.move(temporary.toPath(), destination.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
             } catch (Exception exception) {
                 temporary.delete();
                 error = exception.getMessage();
