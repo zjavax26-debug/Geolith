@@ -11,16 +11,13 @@ Both sources are built for Android API 30 / arm64-v8a. Their licenses and the no
 
 The upstream Geolith core is built using its checked-in Android NDK makefiles. Lithogen is compiled as C99 and linked statically into the JNI bridge. The Java app loads libretro.so and libgeolith_native.so.
 
-The JNI layer initializes the core with app-private BIOS/save directories, converts supported game ZIPs, drives retro_run frame execution, transfers XRGB8888 video and stereo PCM audio, and forwards touch input.
+The JNI layer passes the selected BIOS ZIP to the core through its in-memory BIOS loader, manages app-private save data, converts supported game ZIPs, drives retro_run frame execution, transfers XRGB8888 video and stereo PCM audio, and forwards touch input.
 
 ## ROM ZIP member resolution
 
-Lithogen recipes use board-specific suffixes such as .p1, .s1, .m1, .v1 and .c1. Some archives use another extension. The ZIP reader therefore performs:
-1. exact member-name lookup;
-2. unique equal-basename lookup with a different extension, requiring enough bytes for the recipe's first load extent;
-3. the existing CRC-based lookup fallback where supported by Lithogen.
+The catalog supplies the exact set ID and real game title for each supported entry. Lithogen searches the selected game ZIP first by exact ROM member name, then searches the supplied parent-set and BIOS archives, and finally uses its CRC-based fallback where supported. Android opens these archives through their persisted SAF document descriptors; source ZIPs are not copied into app storage or cache.
 
-The same-basename lookup refuses ambiguous candidates. It does not infer parent sets or substitute unrelated files.
+Members are not substituted solely because their basenames match with different extensions. Missing required members remain conversion failures rather than guesses.
 
 ## Conversion policy
 
@@ -40,6 +37,6 @@ The Geolith integration contains a small table of alternate BIOS filenames with 
 2. Compile the integrated JNI bridge.
 3. Run Java unit tests and assemble the Android debug APK.
 4. Convert standard-compatible Metal Slug and KOF 2002 archives; verify that strict conversion remains successful.
-5. Convert an alternate-extension archive with CRC differences; verify that only CRC-only rejection uses the silent retry.
+5. Convert a clone or hack that depends on its parent ZIP; verify that the parent archive is searched.
 6. Verify that missing ROMs and unknown set names still fail.
 7. Test MVS/AES startup, graphics, audio, touch, pause/resume and save data on the Android device.
