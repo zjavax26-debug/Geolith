@@ -949,6 +949,11 @@ public final class MainActivity extends Activity {
         parent.addView(card, params);
     }
 
+    private boolean isSavedRomFolder(Uri expected) {
+        Uri current = getSavedRomFolderUri();
+        return expected == null ? current == null : expected.equals(current);
+    }
+
     private Uri getSavedRomFolderUri() {
         String value = getPreferences(MODE_PRIVATE).getString("rom_folder_tree_uri", null);
         if (value == null || value.trim().isEmpty()) return null;
@@ -1095,7 +1100,10 @@ public final class MainActivity extends Activity {
             if (treeUri != null) {
                 try {
                     entries = readRomFolder(treeUri);
-                    pruneOrphanedNeoImages(entries);
+                    // Ignore late results from a folder that has since been changed.
+                    if (isSavedRomFolder(treeUri)) {
+                        pruneOrphanedNeoImages(entries);
+                    }
                 } catch (Exception exception) {
                     folderError = exception.getMessage();
                     if (folderError == null || folderError.trim().isEmpty()) {
@@ -1110,6 +1118,7 @@ public final class MainActivity extends Activity {
             final String scanError = folderError;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                if (!isSavedRomFolder(treeUri)) return;
                 romList.removeAllViews();
 
                 if (loadCatalogError != null) {
