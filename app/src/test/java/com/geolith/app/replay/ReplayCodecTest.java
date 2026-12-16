@@ -2,7 +2,9 @@ package com.geolith.app.replay;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -10,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.*;
 
@@ -43,6 +47,30 @@ public final class ReplayCodecTest {
         assertEquals(original.getEvents().size(), decoded.getEvents().size());
         assertArrayEquals(original.getInitialState(), decoded.getInitialState());
         assertEquals(128, decoded.getEvents().get(2).getPlayerTwo());
+    }
+
+    @Test
+    public void streamZipHashMatchesFileBasedHash() throws Exception {
+        ByteArrayOutputStream archiveBytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(archiveBytes)) {
+            zip.putNextEntry(new ZipEntry("sp-s2.sp1"));
+            zip.write(new byte[] {1, 2, 3, 4, 5});
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("000-lo.lo"));
+            zip.write(new byte[] {9, 8, 7});
+            zip.closeEntry();
+        }
+
+        byte[] archive = archiveBytes.toByteArray();
+        File temporary = File.createTempFile("geolith-bios-hash", ".zip");
+        try {
+            java.nio.file.Files.write(temporary.toPath(), archive);
+            assertEquals(
+                    ReplayCodec.sha256ZipContents(temporary),
+                    ReplayCodec.sha256ZipContents(new ByteArrayInputStream(archive)));
+        } finally {
+            temporary.delete();
+        }
     }
 
     @Test
