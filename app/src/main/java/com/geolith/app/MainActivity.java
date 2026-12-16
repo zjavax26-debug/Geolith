@@ -221,10 +221,10 @@ public final class MainActivity extends Activity {
         rewindToggle = createCheckToggle("REWIND");
         tasControlsToggle = createCheckToggle("TAS");
         themeButton = createButton("THEME", false); // Visible placeholder; no action yet.
-        LinearLayout.LayoutParams quickActionParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams rewindQuickParams = new LinearLayout.LayoutParams(
                 0, dp(50), 1f);
-        quickActionParams.setMargins(0, 0, dp(5), dp(10));
-        toggleRow.addView(rewindToggle, quickActionParams);
+        rewindQuickParams.setMargins(0, 0, dp(5), dp(10));
+        toggleRow.addView(rewindToggle, rewindQuickParams);
         LinearLayout.LayoutParams tasQuickParams = new LinearLayout.LayoutParams(
                 0, dp(50), 1f);
         tasQuickParams.setMargins(dp(5), 0, dp(5), dp(10));
@@ -350,8 +350,14 @@ public final class MainActivity extends Activity {
         toggle.setTextColor(primaryText);
         toggle.setTextSize(14);
         toggle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        toggle.setSingleLine(true);
+        toggle.setMaxLines(1);
+        toggle.setHorizontallyScrolling(true);
+        toggle.setIncludeFontPadding(false);
         toggle.setGravity(Gravity.CENTER);
-        toggle.setPadding(dp(9), 0, dp(9), 0);
+        toggle.setMinWidth(0);
+        toggle.setMinHeight(dp(50));
+        toggle.setPadding(dp(2), 0, dp(2), 0);
         toggle.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));
         toggle.setBackground(roundedBackground(cardColor, borderColor, 14, 1));
         return toggle;
@@ -380,14 +386,14 @@ public final class MainActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Choose ROM folder");
-        menu.getMenu().add("Theme");
+        menu.getMenu().add("Skin");
         menu.setOnMenuItemClickListener(item -> {
             String itemTitle = item.getTitle().toString();
             if ("Choose ROM folder".equals(itemTitle)) {
                 openRomFolderPicker();
                 return true;
             }
-            if ("Theme".equals(itemTitle)) {
+            if ("Skin".equals(itemTitle)) {
                 showThemeWindow();
                 return true;
             }
@@ -978,17 +984,22 @@ public final class MainActivity extends Activity {
         }
 
         Uri previous = getSavedRomFolderUri();
+        // Acquire and remember the new permission before releasing the old one.
+        getContentResolver().takePersistableUriPermission(treeUri, persistableFlags);
+        getPreferences(MODE_PRIVATE).edit()
+                .putString("rom_folder_tree_uri", treeUri.toString())
+                .apply();
+
         if (previous != null && !previous.equals(treeUri)) {
             try {
                 getContentResolver().releasePersistableUriPermission(previous,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             } catch (SecurityException ignored) {
             }
+            clearConvertedNeoImages();
+            Toast.makeText(this, "Previous folder's converted .NEO files were deleted.",
+                    Toast.LENGTH_SHORT).show();
         }
-        getContentResolver().takePersistableUriPermission(treeUri, persistableFlags);
-        getPreferences(MODE_PRIVATE).edit()
-                .putString("rom_folder_tree_uri", treeUri.toString())
-                .apply();
     }
 
     private List<RomEntry> readRomFolder(Uri treeUri) throws IOException {
@@ -1084,6 +1095,7 @@ public final class MainActivity extends Activity {
             if (treeUri != null) {
                 try {
                     entries = readRomFolder(treeUri);
+                    pruneOrphanedNeoImages(entries);
                 } catch (Exception exception) {
                     folderError = exception.getMessage();
                     if (folderError == null || folderError.trim().isEmpty()) {
@@ -1577,6 +1589,41 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException("Could not create the converted ROM directory.");
         }
         return directory;
+    }
+
+    private void clearConvertedNeoImages() {
+        File[] files = getConvertedDirectory().listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile() && file.getName().toLowerCase(Locale.ROOT).endsWith(".neo")) {
+                if (!file.delete()) {
+                    Toast.makeText(this, "Could not delete " + file.getName(),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+    }
+
+    private void pruneOrphanedNeoImages(List<RomEntry> folderEntries) {
+        Set<String> sourceRomNames = new HashSet<>();
+        for (RomEntry entry : folderEntries) {
+            String lower = entry.name.toLowerCase(Locale.ROOT);
+            if (!entry.bios && lower.endsWith(".zip")) {
+                sourceRomNames.add(lower.substring(0, lower.length() - 4));
+            }
+        }
+
+        File[] convertedFiles = getConvertedDirectory().listFiles();
+        if (convertedFiles == null) return;
+        for (File converted : convertedFiles) {
+            String lower = converted.getName().toLowerCase(Locale.ROOT);
+            if (!converted.isFile() || !lower.endsWith(".neo")) continue;
+            String setId = lower.substring(0, lower.length() - 4);
+            if (!sourceRomNames.contains(setId)) {
+                // Source ZIP was removed or renamed in the selected folder.
+                converted.delete();
+            }
+        }
     }
 
     private void beginNeoExport(File image) {
