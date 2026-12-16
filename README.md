@@ -47,7 +47,7 @@ There is no DAT import step: the supported game catalog and its conversion recip
 
 ## Interface themes
 
-The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. Phase 1 of the **NeoRAGEx** theme is implemented: the main **THEME** button offers Default/NeoRAGEx, and the NeoRAGEx setup window stores a preview ZIP and background WebP with persistent Android file permissions. Until the two-page GAMES/OPTIONS layout and first-page-only startup animation are finished, the existing home screen remains a temporary fallback after selecting NeoRAGEx. The full plan is documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
+The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoRAGEx** theme now has its own GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews from the selected ZIP, a selected WebP background and a one-time first-page startup window animation. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay/TAS logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
 
 ## Replay
 
