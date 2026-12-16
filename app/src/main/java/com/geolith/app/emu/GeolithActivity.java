@@ -1502,6 +1502,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         long oldFrame = rewindBuffer.getCurrentFrame();
         long rebuildStartNanos = System.nanoTime();
         long rebuiltFrames = 0L;
+        long videoRefreshNativeFrame = -1L;
         boolean restoredPreviousPosition = false;
         try {
             rollbackState = GeolithNative.serializeState();
@@ -1548,13 +1549,15 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 throw new IOException("Geolith could not preserve the selected rewind frame for display.");
             }
             try {
-                long refreshFrame = GeolithNative.runFrame(0, 0);
-                if (refreshFrame < 0) {
+                videoRefreshNativeFrame = GeolithNative.runFrame(0, 0);
+                if (videoRefreshNativeFrame < 0) {
                     throw new IOException("Geolith could not refresh the restored video frame.");
                 }
-                // runFrame advances the frontend's monotonic native frame counter,
-                // even though its emulated state is restored immediately below.
-                if (rewindNativeFrameOffsetKnown) rewindNativeFrameOffset++;
+                // The frontend frame counter stays monotonic while the emulated
+                // state moves to an earlier logical frame. Recalculate the offset.
+                rewindNativeFrameOffset =
+                        videoRefreshNativeFrame + 1L - plan.getTargetFrame();
+                rewindNativeFrameOffsetKnown = true;
                 int drained;
                 do {
                     drained = GeolithNative.readAudio(rewindDiscardedAudio);
@@ -1591,6 +1594,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         } catch (Exception exception) {
             if (rollbackState != null) {
                 restoredPreviousPosition = GeolithNative.unserializeState(rollbackState);
+            }
+            if (restoredPreviousPosition && videoRefreshNativeFrame >= 0L) {
+                rewindNativeFrameOffset = videoRefreshNativeFrame + 1L - oldFrame;
+                rewindNativeFrameOffsetKnown = true;
             }
             if (restoredPreviousPosition && rewindNativeFrameOffsetKnown) {
                 lastExecutedFrameIndex = oldFrame - 1L + rewindNativeFrameOffset;
