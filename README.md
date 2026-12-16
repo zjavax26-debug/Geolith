@@ -21,7 +21,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
 | Replay/input layer | Captures and replays both players at the native frame boundary; .ngreplay files contain compressed initial states, delta-encoded inputs and integrity checks |
 
-Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected source folder remains the source of truth: game ZIPs and BIOS ZIPs are opened through their Android document descriptors, not copied into the app or cache. Converted .NEO images are stored privately in Geolith until the user exports or deletes them.
+Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected source folder remains the source of truth: game ZIPs and BIOS ZIPs are opened through their Android document descriptors, not copied into the app or cache. Converted .NEO images are stored privately in Geolith while their matching source ZIP remains in the selected folder. Changing the selected ROM folder clears all converted .NEO images from the previous folder; a normal folder scan also removes any converted image whose source ZIP has been deleted or renamed.
 
 ## ROM folder and play
 
