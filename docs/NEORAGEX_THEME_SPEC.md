@@ -1,6 +1,6 @@
-# NeoRAGEx-inspired theme specification
+# NeoLith theme specification (NeoRAGEx-inspired)
 
-Status: implementation and signed ARM64 release verification are complete. Phase 1 (theme selection and persistent asset pickers) and Phase 2 (GAMES/OPTIONS pages, preview rendering, background rendering, horizontal navigation and first-page-only startup window animation) are implemented. Real-device checks are still pending.
+Display name: **NeoLith**. Inspired by the NeoRAGEx PC interface. Implementation and signed ARM64 release verification are complete; real-device checks are still pending.
 
 This document records the agreed design for a third Geolith presentation theme inspired by the visual layout of NeoRAGEx PC. It is a visual recreation only: Geolith will keep its own Android UI, game catalog, ROM conversion, emulation, Replay/TAS and input code. Do not import NeoRAGEx PC code or bundle its original assets.
 
@@ -16,11 +16,11 @@ This document records the agreed design for a third Geolith presentation theme i
 Geolith will have two main interface themes:
 
 - **Default** — the existing Geolith home layout. Its existing **Skin** choices (Classic and Neon) and **Mode** choices (Auto, Light and Dark) continue to control only this theme.
-- **NeoRAGEx** — a new two-page layout inspired by the supplied NeoRAGEx PC screenshots.
+- **NeoLith** — a new two-page layout inspired by the supplied NeoRAGEx PC screenshots.
 
-The large **THEME** button on the main screen chooses between **Default** and **NeoRAGEx**. It does not open the existing Skin/Mode picker.
+The large **THEME** button on the main screen chooses between **Default** and **NeoLith**. It does not open the existing Skin/Mode picker.
 
-When the user selects **NeoRAGEx**, open a second configuration window with exactly these two file choices:
+When the user selects **NeoLith**, open a second configuration window with exactly these two file choices:
 1. **Previews ZIP** — select the ZIP archive containing game preview images.
 2. **Background** — select one background image, preferably WebP.
 
@@ -32,7 +32,7 @@ Persist the main theme, Default skin, Default mode, preview ZIP URI and backgrou
 
 ## 2. NeoRAGEx page layout
 
-The NeoRAGEx theme has two full-screen pages:
+The NeoLith theme has two full-screen pages:
 
 ### GAMES page (first page)
 
@@ -52,9 +52,18 @@ The two pages move horizontally as a single layout: a left swipe from GAMES reve
 
 The first page is the visual entry point. The second page is a separate page, not a continuation of a vertically scrolling home screen.
 
+## 2.1 Interaction details
+
+- The currently selected game row is highlighted yellow.
+- Tapping a non-selected row selects it and requests its preview.
+- Tapping the already-yellow selected row launches the existing converted .NEO image, or converts the matching source ZIP and launches it after conversion.
+- A game row with no compatible source ZIP and no converted .NEO image remains non-launchable.
+- The redundant GAMES back button and OPTIONS heading at the top of the OPTIONS page are omitted. The bottom GAMES/OPTIONS indicator and swipe navigation remain.
+- The background is drawn across a virtual two-page canvas. As the pager scrolls, the background scroll offset follows it, so wide/landscape images reveal a different section on OPTIONS rather than staying fixed.
+
 ## 3. Window opening animation
 
-The NeoRAGEx-style window animation runs **only when the app starts**, and **only on the GAMES page** (GAMELIST and PREVIEW).
+The NeoLith-style window animation runs **only when the app starts**, and **only on the GAMES page** (GAMELIST and PREVIEW).
 
 Sequence:
 1. The two blue window borders draw from their lower edges, travel around the sides and close across the top.
@@ -110,7 +119,7 @@ The background should:
 - keep visual detail low behind text and list rows;
 - use a normal still image, not a video, animated WebP or GIF.
 
-Scale it to fit the device without distortion. Decode at a size appropriate to the screen density rather than keeping an unnecessarily large full-resolution bitmap in memory. The background affects NeoRAGEx only.
+Scale it to fit the device without distortion. Decode at a size appropriate to the screen density rather than keeping an unnecessarily large full-resolution bitmap in memory. The background affects NeoLith only.
 
 ## 6. Keep it light
 
@@ -138,12 +147,12 @@ Changing presentation must not change the underlying Geolith behavior:
 - Replays, Play Last, TAS, save states, frame advance and Rewind.
 - Existing Settings values and persistent preferences.
 
-The NeoRAGEx theme is only another presentation of the same application. Do not fork or duplicate the emulation or conversion logic.
+The NeoLith theme is only another presentation of the same application. Do not fork or duplicate the emulation or conversion logic.
 
 ## 8. Suggested implementation order
 
-1. Add the top-level THEME selector (Default / NeoRAGEx), store the selection, and make Skin/Mode explicitly Default-only.
-2. Add the NeoRAGEx configuration window and persistent SAF selection for the previews ZIP and background WebP.
+1. Add the top-level THEME selector (Default / NeoLith), store the selection, and make Skin/Mode explicitly Default-only.
+2. Add the NeoLith configuration window and persistent SAF selection for the previews ZIP and background WebP.
 3. Build the two-page GAMES / OPTIONS layout and horizontal navigation, reusing the existing catalog and actions.
 4. Add the one-time GAMES-only border and panel animation.
 5. Connect lazy preview lookup by set ID and the selected background.
