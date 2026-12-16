@@ -39,6 +39,11 @@ public final class GeolithNative {
         return nativeFindLithogenGame(setId);
     }
 
+    public static String getLithogenParent(String setId) {
+        requireLoaded();
+        return nativeGetLithogenParent(setId);
+    }
+
     public static int getGeolithApiVersion() {
         requireLoaded();
         return nativeGetGeolithApiVersion();
@@ -55,9 +60,11 @@ public final class GeolithNative {
      * Original ZIP data is never modified.
      */
     public static String convertRomZipToNeo(
-            int zipFileDescriptor, String outputPath, String setId) {
+            int zipFileDescriptor, int[] auxiliaryFileDescriptors,
+            String outputPath, String setId) {
         requireLoaded();
-        return nativeConvertRomZipToNeo(zipFileDescriptor, outputPath, setId);
+        return nativeConvertRomZipToNeo(
+                zipFileDescriptor, auxiliaryFileDescriptors, outputPath, setId);
     }
 
     private static void requireLoaded() {
@@ -70,6 +77,7 @@ public final class GeolithNative {
     private static native String nativeGetLithogenVersion();
     private static native int nativeGetLithogenGameCount();
     private static native int nativeFindLithogenGame(String setName);
+    private static native String nativeGetLithogenParent(String setName);
     private static native int nativeGetGeolithApiVersion();
     private static native String nativeGetGeolithVersion();
     public static boolean startGame(
@@ -140,7 +148,8 @@ public final class GeolithNative {
     }
 
     private static native String nativeConvertRomZipToNeo(
-            int zipFileDescriptor, String outputPath, String setName);
+            int zipFileDescriptor, int[] auxiliaryFileDescriptors,
+            String outputPath, String setName);
     private static native boolean nativeStartGame(
             String neoPath, String systemDirectory, String saveDirectory,
             String systemType, String region, int biosFileDescriptor);
