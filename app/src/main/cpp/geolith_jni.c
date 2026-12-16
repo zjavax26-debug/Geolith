@@ -15,6 +15,39 @@ static void lithogen_silent_log(lithogen_log_level level, const char *message,
     (void)user;
 }
 
+static int open_zip_stream_from_fd(int source_fd, FILE **out_file,
+                                    uint64_t *out_size) {
+    if (source_fd < 0 || out_file == NULL || out_size == NULL) return 0;
+    *out_file = NULL;
+    *out_size = 0;
+
+    int owned_fd = dup(source_fd);
+    if (owned_fd < 0) return 0;
+
+    struct stat info;
+    if (fstat(owned_fd, &info) != 0 || !S_ISREG(info.st_mode) ||
+            info.st_size <= 0) {
+        close(owned_fd);
+        return 0;
+    }
+
+    FILE *stream = fdopen(owned_fd, "rb");
+    if (stream == NULL) {
+        close(owned_fd);
+        return 0;
+    }
+    *out_file = stream;
+    *out_size = (uint64_t)info.st_size;
+    return 1;
+}
+
+static void close_zip_streams(FILE **files, size_t count) {
+    if (!files) return;
+    for (size_t i = 0; i < count; i++) {
+        if (files[i]) fclose(files[i]);
+    }
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeGetLithogenVersion(
         JNIEnv *env, jclass clazz) {
@@ -44,6 +77,24 @@ Java_com_geolith_app_emu_GeolithNative_nativeFindLithogenGame(
     return result;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_geolith_app_emu_GeolithNative_nativeGetLithogenParent(
+        JNIEnv *env, jclass clazz, jstring set_name) {
+    (void)clazz;
+    if (set_name == NULL) return NULL;
+    const char *name = (*env)->GetStringUTFChars(env, set_name, NULL);
+    if (name == NULL) return NULL;
+
+    int index = lithogen_find_game(name);
+    const char *parent = NULL;
+    if (index >= 0) {
+        (void)lithogen_game_info((size_t)index, NULL, &parent, NULL, NULL, NULL);
+    }
+    jstring result = (parent && parent[0]) ? (*env)->NewStringUTF(env, parent) : NULL;
+    (*env)->ReleaseStringUTFChars(env, set_name, name);
+    return result;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeGetGeolithApiVersion(
         JNIEnv *env, jclass clazz) {
@@ -65,8 +116,8 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetGeolithVersion(
 
 JNIEXPORT jstring JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
-        JNIEnv *env, jclass clazz, jint zip_fd, jstring output_path,
-        jstring set_name) {
+        JNIEnv *env, jclass clazz, jint zip_fd, jintArray auxiliary_fds,
+        jstring output_path, jstring set_name) {
     (void)clazz;
     if (zip_fd < 0 || output_path == NULL || set_name == NULL) {
         return (*env)->NewStringUTF(env,
@@ -81,36 +132,56 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
         return (*env)->NewStringUTF(env, "ERROR: Could not read the output path or set ID.");
     }
 
-    /*
-     * SAF descriptors are already-open file handles. Reopening
-     * /proc/self/fd/<n> with fopen() is not reliable for Android document
-     * providers, so duplicate the descriptor and let Lithogen read the FILE
-     * directly through miniz's cfile interface. The source ZIP is never
-     * copied into app storage or cache.
-     */
-    int owned_fd = dup((int)zip_fd);
-    if (owned_fd < 0) {
-        (*env)->ReleaseStringUTFChars(env, output_path, out);
-        (*env)->ReleaseStringUTFChars(env, set_name, set);
-        return (*env)->NewStringUTF(env, "ERROR: Could not duplicate the opened ROM ZIP descriptor.");
-    }
-
-    struct stat zip_stat;
-    if (fstat(owned_fd, &zip_stat) != 0 || !S_ISREG(zip_stat.st_mode)
-            || zip_stat.st_size <= 0) {
-        close(owned_fd);
+    FILE *zip_file = NULL;
+    uint64_t zip_size = 0;
+    if (!open_zip_stream_from_fd(zip_fd, &zip_file, &zip_size)) {
         (*env)->ReleaseStringUTFChars(env, output_path, out);
         (*env)->ReleaseStringUTFChars(env, set_name, set);
         return (*env)->NewStringUTF(env,
-                "ERROR: Android did not provide a seekable local ZIP file. Move the ROM ZIP to device storage and choose that folder.");
+                "ERROR: Android did not provide a readable local ROM ZIP descriptor.");
     }
 
-    FILE *zip_file = fdopen(owned_fd, "rb");
-    if (zip_file == NULL) {
-        close(owned_fd);
+    jsize aux_count = auxiliary_fds ? (*env)->GetArrayLength(env, auxiliary_fds) : 0;
+    if (aux_count < 0 || aux_count > 8) {
+        fclose(zip_file);
         (*env)->ReleaseStringUTFChars(env, output_path, out);
         (*env)->ReleaseStringUTFChars(env, set_name, set);
-        return (*env)->NewStringUTF(env, "ERROR: Could not create a readable stream for the ROM ZIP.");
+        return (*env)->NewStringUTF(env, "ERROR: Too many parent/BIOS ZIP archives were supplied.");
+    }
+
+    FILE **aux_files = aux_count
+            ? (FILE **)calloc((size_t)aux_count, sizeof(FILE *)) : NULL;
+    uint64_t *aux_sizes = aux_count
+            ? (uint64_t *)calloc((size_t)aux_count, sizeof(uint64_t)) : NULL;
+    jint *aux_input = aux_count
+            ? (*env)->GetIntArrayElements(env, auxiliary_fds, NULL) : NULL;
+    if (aux_count && (!aux_files || !aux_sizes || !aux_input)) {
+        if (aux_input) (*env)->ReleaseIntArrayElements(env, auxiliary_fds, aux_input, JNI_ABORT);
+        free(aux_files);
+        free(aux_sizes);
+        fclose(zip_file);
+        (*env)->ReleaseStringUTFChars(env, output_path, out);
+        (*env)->ReleaseStringUTFChars(env, set_name, set);
+        return (*env)->NewStringUTF(env, "ERROR: Could not prepare the parent/BIOS ZIP list.");
+    }
+
+    int aux_ok = 1;
+    for (jsize i = 0; i < aux_count; i++) {
+        if (!open_zip_stream_from_fd(aux_input[i], &aux_files[i], &aux_sizes[i])) {
+            aux_ok = 0;
+            break;
+        }
+    }
+    if (aux_input) (*env)->ReleaseIntArrayElements(env, auxiliary_fds, aux_input, JNI_ABORT);
+    if (!aux_ok) {
+        close_zip_streams(aux_files, (size_t)aux_count);
+        free(aux_files);
+        free(aux_sizes);
+        fclose(zip_file);
+        (*env)->ReleaseStringUTFChars(env, output_path, out);
+        (*env)->ReleaseStringUTFChars(env, set_name, set);
+        return (*env)->NewStringUTF(env,
+                "ERROR: Android could not read one of the parent/BIOS ZIP descriptors.");
     }
 
     lithogen_options options;
@@ -121,15 +192,13 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
 
     lithogen_report report;
     memset(&report, 0, sizeof(report));
-    lithogen_status status = lithogen_convert_cfile(
-            zip_file, (uint64_t)zip_stat.st_size, out, &options, &report);
+    lithogen_status status = lithogen_convert_cfiles(
+            zip_file, zip_size, aux_files, aux_sizes, (size_t)aux_count,
+            out, &options, &report);
 
-    /*
-     * Preserve the existing compatibility retry: only a CRC-only rejection
-     * is retried with strict CRC checking disabled. The stream API rewinds
-     * the same open descriptor before each read; no source file is copied.
+    /* Retry only CRC-only differences, as before. The stream API rewinds
+     * each already-open archive before re-reading; no ROM source is copied.
      */
-    int usedCompatibilityFallback = 0;
     if (status == LITHOGEN_ERR_CRC && report.crc_mismatches > 0) {
         (void)remove(out);
         lithogen_options_init(&options);
@@ -137,14 +206,13 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
         options.strict_crc = 0;
         options.log = lithogen_silent_log;
         memset(&report, 0, sizeof(report));
-        status = lithogen_convert_cfile(
-                zip_file, (uint64_t)zip_stat.st_size, out, &options, &report);
-        usedCompatibilityFallback = status == LITHOGEN_OK;
+        status = lithogen_convert_cfiles(
+                zip_file, zip_size, aux_files, aux_sizes, (size_t)aux_count,
+                out, &options, &report);
     }
 
     char result[512];
     if (status == LITHOGEN_OK) {
-        (void)usedCompatibilityFallback;
         snprintf(result, sizeof(result),
                  "OK: Converted %s to .NEO (NGH %03X).",
                  set, report.ngh);
@@ -156,6 +224,9 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
                  report.errstr);
     }
 
+    close_zip_streams(aux_files, (size_t)aux_count);
+    free(aux_files);
+    free(aux_sizes);
     fclose(zip_file);
     (*env)->ReleaseStringUTFChars(env, output_path, out);
     (*env)->ReleaseStringUTFChars(env, set_name, set);
