@@ -142,7 +142,9 @@ public final class MainActivity extends Activity {
         romSearch.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 android.R.drawable.ic_menu_search, 0, 0, 0);
         romSearch.setCompoundDrawablePadding(dp(10));
-        romSearch.setBackground(roundedBackground(cardColor, borderColor, dp(22), dp(1)));
+        romSearch.setBackground(roundedBackground(cardColor, borderColor, 22, 1));
+        romSearch.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(secondaryText));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
         searchParams.topMargin = dp(18);
