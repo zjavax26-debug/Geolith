@@ -243,16 +243,26 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         FrameLayout.LayoutParams rewindControlsParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        rewindControlsParams.setMargins(0, dp(56), dp(8), 0);
+                Gravity.BOTTOM | Gravity.END);
+        rewindControlsParams.setMargins(0, 0, dp(8), dp(48));
         root.addView(rewindControls, rewindControlsParams);
 
         // Measure the actual bottom control panel after layout, then use only
-        // the free vertical space above it for Replay/TAS. This adapts to
-        // landscape phones, tablets, density and different screen dimensions.
+        // the free vertical space above it for Replay/TAS and live Rewind.
+        // This adapts to landscape phones, tablets and different screen sizes.
         root.addOnLayoutChangeListener((view, left, top, right, bottom,
                                        oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (controls.getHeight() <= 0 || replayScroll.getTop() <= 0) return;
+            if (controls.getHeight() <= 0) return;
+            FrameLayout.LayoutParams rewindParams =
+                    (FrameLayout.LayoutParams) rewindControls.getLayoutParams();
+            int rewindBottomMargin = bottom - controls.getTop() + dp(5);
+            if (rewindParams.bottomMargin != rewindBottomMargin) {
+                rewindParams.bottomMargin = rewindBottomMargin;
+                rewindControls.setLayoutParams(rewindParams);
+            }
+
+            if (replayScroll.getVisibility() != View.VISIBLE
+                    || replayScroll.getTop() <= 0) return;
             int available = controls.getTop() - replayScroll.getTop() - dp(8);
             int viewportHeight = Math.max(dp(72), Math.min(dp(220), available));
             FrameLayout.LayoutParams params =
