@@ -1090,6 +1090,10 @@ public final class MainActivity extends Activity {
             pageWidth = Math.max(1, width);
         }
 
+        int getPageWidth() {
+            return pageWidth;
+        }
+
         @Override
         public boolean onInterceptTouchEvent(MotionEvent event) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
