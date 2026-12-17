@@ -31,6 +31,10 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.util.LruCache;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -99,6 +103,7 @@ public final class MainActivity extends Activity {
     private NeoRagexScrollBar neoRagexScrollBar;
     private ImageView neoPreviewImage;
     private TextView neoPreviewPlaceholder;
+    private TextView neoFooter;
     private TextView neoGameListHeading;
     private TextView neoSelectedGameLabel;
     private LinearLayout neoEventsList;
@@ -111,6 +116,13 @@ public final class MainActivity extends Activity {
     private NeoRagexPager neoPager;
     private GameCatalogEntry neoSelectedGame;
     private long neoPreviewRequestId;
+    private final LruCache<String, Bitmap> neoPreviewCache =
+            new LruCache<String, Bitmap>(6 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(String key, Bitmap value) {
+                    return value == null || value.isRecycled() ? 0 : value.getByteCount();
+                }
+            };
     private long neoBackgroundRequestId;
     private final ArrayList<String> neoEventMessages = new ArrayList<>();
 
@@ -389,36 +401,23 @@ public final class MainActivity extends Activity {
 
     private void applySystemBarColors() {
         boolean neoLith = "neoragex".equals(selectedMainTheme);
-        getWindow().setStatusBarColor(backgroundColor);
-        getWindow().setNavigationBarColor(backgroundColor);
+        android.view.Window window = getWindow();
+        window.setStatusBarColor(backgroundColor);
+        window.setNavigationBarColor(backgroundColor);
 
-        View decor = getWindow().getDecorView();
-        int flags = decor.getSystemUiVisibility();
-        int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                | immersiveFlags);
+        // NeoLith is edge-to-edge and hides both system bars. Default restores
+        // normal window fitting and explicitly shows the system bars.
+        window.setDecorFitsSystemWindows(!neoLith);
+        WindowInsetsController controller = window.getInsetsController();
+        if (controller == null) return;
 
         if (neoLith) {
-            // NeoLith follows the original full-screen NeoRAGEx presentation.
-            // IMMERSIVE_STICKY allows a temporary system-bar reveal by swipe.
-            flags |= immersiveFlags;
-            decor.setSystemUiVisibility(flags);
-            return;
+            controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        } else {
+            controller.show(WindowInsets.Type.systemBars());
         }
-
-        if (!isDarkTheme()) {
-            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            }
-        }
-        decor.setSystemUiVisibility(flags);
     }
 
     private GradientDrawable roundedBackground(int fill, int stroke, int radiusDp,
@@ -635,7 +634,15 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        neoFooter = buildNeoFooter();
+        FrameLayout.LayoutParams footerParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(26), Gravity.BOTTOM | Gravity.START);
+        footerParams.leftMargin = dp(14);
+        footerParams.bottomMargin = dp(1);
+        neoRoot.addView(neoFooter, footerParams);
+
         setContentView(neoRoot);
+        neoRoot.post(this::applySystemBarColors);
         loadNeoRagexBackground();
         addNeoEvent("NEOLITH theme started");
         neoPager.post(() -> {
@@ -649,7 +656,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoGamesPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(4), dp(14), dp(6));
+        page.setPadding(dp(14), 0, dp(14), dp(28));
 
         // NeoLith starts directly with the game-list window.
         neoGameListWindow = createNeoWindow("GAMELIST");
@@ -709,8 +716,6 @@ public final class MainActivity extends Activity {
         previewParams.bottomMargin = dp(1);
         page.addView(previewWindow, previewParams);
 
-        page.addView(buildNeoFooter(), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
         return page;
     }
 
@@ -726,6 +731,7 @@ public final class MainActivity extends Activity {
         neoRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (neoFooter != null) neoFooter.bringToFront();
 
         neoIntroAnimator = ValueAnimator.ofFloat(0f, 1f);
         neoIntroAnimator.setDuration(880L);
@@ -788,13 +794,13 @@ public final class MainActivity extends Activity {
             glowPaint.setStyle(Paint.Style.STROKE);
             glowPaint.setStrokeCap(Paint.Cap.SQUARE);
             glowPaint.setStrokeJoin(Paint.Join.MITER);
-            glowPaint.setStrokeWidth(dp(12));
-            glowPaint.setColor(0x99304cff);
+            glowPaint.setStrokeWidth(dp(8));
+            glowPaint.setColor(0x66304cff);
 
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeCap(Paint.Cap.SQUARE);
             borderPaint.setStrokeJoin(Paint.Join.MITER);
-            borderPaint.setStrokeWidth(dp(3));
+            borderPaint.setStrokeWidth(dp(6));
             borderPaint.setColor(Color.rgb(20, 63, 255));
         }
 
@@ -941,7 +947,7 @@ public final class MainActivity extends Activity {
         GradientDrawable frame = new GradientDrawable();
         frame.setColor(transparentFill ? Color.TRANSPARENT : 0xb8050a28);
         frame.setCornerRadius(dp(3));
-        frame.setStroke(dp(3), Color.rgb(8, 45, 255));
+        frame.setStroke(dp(6), Color.rgb(8, 45, 255));
         window.setBackground(frame);
 
         TextView heading = neoLabel(title, 12, true);
@@ -997,10 +1003,12 @@ public final class MainActivity extends Activity {
 
     private TextView buildNeoFooter() {
         TextView footer = neoLabel("Snk-NeoFighters Team", 12, false);
-        footer.setGravity(Gravity.CENTER);
+        footer.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         footer.setSingleLine(true);
         footer.setEllipsize(android.text.TextUtils.TruncateAt.END);
         footer.setPadding(0, 0, 0, 0);
+        footer.setClickable(false);
+        footer.setFocusable(false);
         return footer;
     }
 
@@ -1103,66 +1111,98 @@ public final class MainActivity extends Activity {
         if (neoPreviewImage == null || neoPreviewPlaceholder == null) return;
         neoSelectedGame = game;
         if (neoSelectedGameLabel != null) {
-            neoSelectedGameLabel.setText(NeoRageFontAtlas.styledText(game == null ? "No game selected" : game.title));
+            neoSelectedGameLabel.setText(NeoRageFontAtlas.styledText(
+                    game == null ? "No game selected" : game.title));
         }
+
         long request = ++neoPreviewRequestId;
         if (game == null) {
             neoPreviewImage.setImageDrawable(null);
-            neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("SELECT A GAME"));
+            neoPreviewPlaceholder.setText(
+                    NeoRageFontAtlas.styledText("SELECT A GAME"));
             neoPreviewPlaceholder.setVisibility(View.VISIBLE);
             return;
         }
-        neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("LOADING PREVIEW..."));
-        neoPreviewPlaceholder.setVisibility(View.VISIBLE);
+
+        Uri previewsUri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+        if (previewsUri == null) {
+            neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("NO PREVIEW"));
+            neoPreviewPlaceholder.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        String cacheKey = previewsUri.toString() + "|"
+                + game.setId.toLowerCase(Locale.ROOT);
+        Bitmap cached = neoPreviewCache.get(cacheKey);
+        if (cached != null && !cached.isRecycled()) {
+            neoPreviewImage.setImageBitmap(cached);
+            neoPreviewPlaceholder.setVisibility(View.GONE);
+            return;
+        }
+
+        // Keep the previous preview visible until the next image is ready.
+        // Do not replace it with a temporary loading label.
+        neoPreviewPlaceholder.setVisibility(View.GONE);
+
         Thread worker = new Thread(() -> {
             Bitmap bitmap = null;
             try {
-                bitmap = decodeNeoPreview(game.setId);
+                bitmap = decodeNeoPreview(previewsUri, game.setId);
+                if (bitmap != null && !bitmap.isRecycled()) {
+                    neoPreviewCache.put(cacheKey, bitmap);
+                }
             } catch (Exception ignored) {
             }
+
             Bitmap result = bitmap;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || request != neoPreviewRequestId
                         || neoPreviewImage == null || neoPreviewPlaceholder == null) {
-                    if (result != null && !result.isRecycled()) result.recycle();
+                    // Keep stale-but-valid results in the cache for a quick revisit.
                     return;
                 }
-                Bitmap previous = neoPreviewImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable
-                        ? ((android.graphics.drawable.BitmapDrawable) neoPreviewImage.getDrawable()).getBitmap()
-                        : null;
-                neoPreviewImage.setImageBitmap(result);
-                if (previous != null && previous != result && !previous.isRecycled()) {
-                    previous.recycle();
+
+                if (result != null && !result.isRecycled()) {
+                    neoPreviewImage.setImageBitmap(result);
+                    neoPreviewPlaceholder.setVisibility(View.GONE);
+                } else {
+                    neoPreviewPlaceholder.setText(
+                            NeoRageFontAtlas.styledText("NO PREVIEW"));
+                    neoPreviewPlaceholder.setVisibility(View.VISIBLE);
                 }
-                neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText(result == null ? "NO PREVIEW" : ""));
-                neoPreviewPlaceholder.setVisibility(result == null ? View.VISIBLE : View.GONE);
             });
         }, "Geolith-Neo-preview");
+        worker.setPriority(Thread.NORM_PRIORITY - 1);
         worker.start();
     }
 
-    private Bitmap decodeNeoPreview(String setId) throws IOException {
-        Uri previewsUri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+    private Bitmap decodeNeoPreview(Uri previewsUri, String setId) throws IOException {
         if (previewsUri == null) return null;
-        String[] candidates = {setId.toLowerCase(Locale.ROOT) + ".webp",
-                setId.toLowerCase(Locale.ROOT) + ".png"};
-        for (String candidate : candidates) {
-            try (InputStream input = getContentResolver().openInputStream(previewsUri);
-                 java.util.zip.ZipInputStream zip = input == null ? null
-                         : new java.util.zip.ZipInputStream(input)) {
-                if (zip == null) throw new IOException("Could not open previews ZIP.");
-                java.util.zip.ZipEntry entry;
-                while ((entry = zip.getNextEntry()) != null) {
-                    if (entry.isDirectory() || entry.getName().contains("/")
-                            || !candidate.equalsIgnoreCase(entry.getName())) {
-                        continue;
-                    }
+        String baseName = setId.toLowerCase(Locale.ROOT);
+        String webpName = baseName + ".webp";
+        String pngName = baseName + ".png";
+        byte[] pngFallback = null;
+
+        try (InputStream input = getContentResolver().openInputStream(previewsUri);
+             java.util.zip.ZipInputStream zip = input == null ? null
+                     : new java.util.zip.ZipInputStream(input)) {
+            if (zip == null) throw new IOException("Could not open previews ZIP.");
+
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (entry.isDirectory() || entry.getName().contains("/")) continue;
+                String entryName = entry.getName();
+                if (webpName.equalsIgnoreCase(entryName)) {
                     byte[] bytes = readZipEntryLimited(zip, 8 * 1024 * 1024);
-                    return decodeBitmapBytes(bytes, 720, 504);
+                    Bitmap webp = decodeBitmapBytes(bytes, 720, 504);
+                    if (webp != null) return webp;
+                } else if (pngName.equalsIgnoreCase(entryName) && pngFallback == null) {
+                    pngFallback = readZipEntryLimited(zip, 8 * 1024 * 1024);
                 }
             }
         }
-        return null;
+
+        return pngFallback == null ? null : decodeBitmapBytes(pngFallback, 720, 504);
     }
 
     private byte[] readZipEntryLimited(InputStream input, int limit) throws IOException {
@@ -1339,6 +1379,8 @@ public final class MainActivity extends Activity {
             float y = event.getY();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    ViewParent parent = getParent();
+                    if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
                     calculateThumb();
                     if (y < trackTop()) {
                         scrollView.smoothScrollBy(0, -dp(34));
@@ -1367,6 +1409,8 @@ public final class MainActivity extends Activity {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
+                    ViewParent parent = getParent();
+                    if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
                     performClick();
                     return true;
                 default:
@@ -1735,6 +1779,14 @@ public final class MainActivity extends Activity {
         });
         replayDialog.show();
         refreshReplayLibrary();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && "neoragex".equals(selectedMainTheme)) {
+            applySystemBarColors();
+        }
     }
 
     @Override
@@ -3073,6 +3125,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        neoPreviewCache.evictAll();
         if (neoIntroAnimator != null) {
             neoIntroAnimator.cancel();
             neoIntroAnimator = null;
