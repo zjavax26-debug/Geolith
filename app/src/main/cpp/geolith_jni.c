@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <android/log.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,17 @@ static void lithogen_silent_log(lithogen_log_level level, const char *message,
     (void)level;
     (void)message;
     (void)user;
+}
+
+/* Only the compatibility retry reports CRC differences. Forward those
+ * warnings into the same Logcat tag displayed by NeoLith's EVENTS window.
+ */
+static void lithogen_compat_log(lithogen_log_level level, const char *message,
+                                void *user) {
+    (void)user;
+    if (level == LITHOGEN_LOG_WARN && message && message[0]) {
+        __android_log_write(ANDROID_LOG_WARN, "Geolith", message);
+    }
 }
 
 static int open_zip_stream_from_fd(int source_fd, FILE **out_file,
@@ -253,7 +265,7 @@ Java_com_geolith_app_emu_GeolithNative_nativeConvertRomZipToNeo(
         lithogen_options_init(&options);
         options.set_name = set;
         options.strict_crc = 0;
-        options.log = lithogen_silent_log;
+        options.log = lithogen_compat_log;
         memset(&report, 0, sizeof(report));
         status = lithogen_convert_cfiles(
                 zip_file, zip_size, aux_files, aux_sizes, (size_t)aux_count,
