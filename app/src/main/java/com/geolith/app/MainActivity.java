@@ -1792,14 +1792,6 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && "neoragex".equals(selectedMainTheme)) {
-            applySystemBarColors();
-        }
-    }
-
-    @Override
     protected void onResume() {
         super.onResume();
         if ("neoragex".equals(selectedMainTheme)) {
