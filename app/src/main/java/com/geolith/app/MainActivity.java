@@ -32,6 +32,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.WindowManager;
+import android.util.Log;
 import android.util.LruCache;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -53,12 +55,18 @@ import com.geolith.app.replay.ReplayStore;
 
 import java.io.File;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -81,6 +89,10 @@ public final class MainActivity extends Activity {
     private static final String PREF_NEO_BACKGROUND_URI = "neoragex_background_uri";
     private static final String PREF_UI_SKIN = "ui_skin";
     private static final String PREF_THEME_MODE = "theme_mode";
+    private static final int MAX_NEOLITH_LOG_LINES = 120;
+    private static final int MAX_PREVIEW_ARCHIVE_FILES = 10000;
+    private static final int MAX_PREVIEW_IMAGE_BYTES = 8 * 1024 * 1024;
+    private static final long MAX_PREVIEW_CACHE_BYTES = 256L * 1024L * 1024L;
 
     private int backgroundColor;
     private int cardColor;
@@ -104,6 +116,7 @@ public final class MainActivity extends Activity {
     private TextView neoFooter;
     private TextView neoGameListHeading;
     private LinearLayout neoEventsList;
+    private ScrollView neoEventsScroll;
     private LinearLayout neoGamesPage;
     private LinearLayout neoGameListWindow;
     private LinearLayout neoPreviewWindow;
@@ -120,7 +133,12 @@ public final class MainActivity extends Activity {
                 }
             };
     private long neoBackgroundRequestId;
-    private final ArrayList<String> neoEventMessages = new ArrayList<>();
+    private final ArrayList<String> neoLogMessages = new ArrayList<>();
+    private volatile boolean neoLogCaptureActive;
+    private java.lang.Process neoLogcatProcess;
+    private Thread neoLogcatThread;
+    private final Set<String> previewCachePreparing =
+            Collections.synchronizedSet(new HashSet<>());
 
     private LinearLayout romList;
     private ScrollView romListScroll;
@@ -160,6 +178,7 @@ public final class MainActivity extends Activity {
                 : android.R.style.Theme_Material_Light_NoActionBar);
         if (neoRagexActive) {
             applyNeoRagexColors();
+            applySystemBarColors();
         } else {
             applyAppearanceColors();
         }
@@ -400,6 +419,17 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(backgroundColor);
         window.setNavigationBarColor(backgroundColor);
 
+        // Hide the status bar at the Window level as well as through immersive
+        // system UI flags. LAYOUT_IN_SCREEN prevents Android reserving a top strip.
+        if (neoLith) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+        }
+
         View decor = window.getDecorView();
         int flags = decor.getSystemUiVisibility();
         int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -414,8 +444,6 @@ public final class MainActivity extends Activity {
                 | immersiveFlags);
 
         if (neoLith) {
-            // Use Android's long-supported immersive mode for Android 11+.
-            // System bars can be revealed temporarily with a swipe.
             flags |= immersiveFlags;
         } else if (!isDarkTheme()) {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -648,7 +676,10 @@ public final class MainActivity extends Activity {
         neoRoot.addView(neoFooter, footerParams);
 
         setContentView(neoRoot);
+        neoRoot.setFitsSystemWindows(false);
         neoRoot.post(this::applySystemBarColors);
+        startNeoLogCapture();
+        prepareNeoPreviewCacheAsync(getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI));
         loadNeoRagexBackground();
         addNeoEvent("NEOLITH theme started");
         neoPager.post(() -> {
@@ -859,7 +890,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(4), dp(14), dp(6));
+        page.setPadding(dp(14), 0, dp(14), dp(28));
 
         // OPTIONS starts directly at its settings window, with no app header.
         LinearLayout optionsWindow = createNeoWindow("OPTIONS");
@@ -924,20 +955,19 @@ public final class MainActivity extends Activity {
         LinearLayout eventsWindow = createNeoWindow("EVENTS");
         neoEventsList = new LinearLayout(this);
         neoEventsList.setOrientation(LinearLayout.VERTICAL);
-        ScrollView eventsScroll = new ScrollView(this);
-        eventsScroll.setFillViewport(false);
-        eventsScroll.setVerticalScrollBarEnabled(true);
-        eventsScroll.addView(neoEventsList, new ScrollView.LayoutParams(
+        neoEventsScroll = new ScrollView(this);
+        neoEventsScroll.setFillViewport(false);
+        neoEventsScroll.setVerticalScrollBarEnabled(true);
+        neoEventsScroll.setScrollbarFadingEnabled(false);
+        neoEventsScroll.addView(neoEventsList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        eventsWindow.addView(eventsScroll, new LinearLayout.LayoutParams(
+        eventsWindow.addView(neoEventsScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams eventsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.52f);
         eventsParams.bottomMargin = dp(1);
         page.addView(eventsWindow, eventsParams);
 
-        page.addView(buildNeoFooter(), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
         return page;
     }
 
@@ -1063,19 +1093,97 @@ public final class MainActivity extends Activity {
 
     private void addNeoEvent(String message) {
         if (message == null || message.trim().isEmpty()) return;
-        if (Thread.currentThread() != getMainLooper().getThread()) {
-            runOnUiThread(() -> addNeoEvent(message));
+        // Keep existing app diagnostics, but route them through the same
+        // Android log stream as the native Geolith core.
+        Log.i("Geolith", message);
+    }
+
+    private void startNeoLogCapture() {
+        if (neoLogCaptureActive || (neoLogcatThread != null && neoLogcatThread.isAlive())) {
             return;
         }
-        neoEventMessages.add(message);
-        while (neoEventMessages.size() > 8) neoEventMessages.remove(0);
-        if (neoEventsList == null) return;
-        neoEventsList.removeAllViews();
-        for (String item : neoEventMessages) {
-            TextView line = neoLabel("> " + item, 10, false);
-            line.setPadding(dp(3), dp(3), dp(3), dp(2));
-            neoEventsList.addView(line);
+        neoLogCaptureActive = true;
+
+        neoLogcatThread = new Thread(() -> {
+            java.lang.Process process = null;
+            try {
+                String pid = Integer.toString(android.os.Process.myPid());
+                process = new ProcessBuilder(
+                        "/system/bin/logcat",
+                        "-v", "time",
+                        "--pid=" + pid,
+                        "Geolith:V",
+                        "*:S")
+                        .redirectErrorStream(true)
+                        .start();
+                neoLogcatProcess = process;
+
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (neoLogCaptureActive && (line = reader.readLine()) != null) {
+                        appendNeoLogLine(line);
+                    }
+                }
+
+                if (neoLogCaptureActive) {
+                    appendNeoLogLine("Logcat stopped (exit "
+                            + process.waitFor() + ").");
+                }
+            } catch (Exception exception) {
+                if (neoLogCaptureActive) {
+                    String detail = exception.getMessage();
+                    appendNeoLogLine("Logcat unavailable: "
+                            + (detail == null ? exception.getClass().getSimpleName() : detail));
+                }
+            } finally {
+                if (process != null) process.destroy();
+                if (neoLogcatProcess == process) neoLogcatProcess = null;
+            }
+        }, "Geolith-NeoLogcat");
+        neoLogcatThread.setDaemon(true);
+        neoLogcatThread.start();
+    }
+
+    private void appendNeoLogLine(String message) {
+        if (message == null || message.trim().isEmpty()) return;
+        if (Thread.currentThread() != getMainLooper().getThread()) {
+            runOnUiThread(() -> appendNeoLogLine(message));
+            return;
         }
+
+        boolean followTail = neoEventsScroll == null
+                || neoEventsScroll.getChildCount() == 0
+                || neoEventsScroll.getScrollY() + neoEventsScroll.getHeight()
+                >= neoEventsScroll.getChildAt(0).getHeight() - dp(24);
+
+        neoLogMessages.add(message);
+        if (neoLogMessages.size() > MAX_NEOLITH_LOG_LINES) {
+            neoLogMessages.remove(0);
+            if (neoEventsList != null && neoEventsList.getChildCount() > 0) {
+                neoEventsList.removeViewAt(0);
+            }
+        }
+
+        if (neoEventsList == null) return;
+        TextView line = neoLabel(message, 9, false);
+        line.setPadding(dp(3), dp(2), dp(3), dp(2));
+        neoEventsList.addView(line);
+
+        if (followTail && neoEventsScroll != null) {
+            neoEventsScroll.post(() -> neoEventsScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private void stopNeoLogCapture() {
+        neoLogCaptureActive = false;
+        java.lang.Process process = neoLogcatProcess;
+        neoLogcatProcess = null;
+        if (process != null) process.destroy();
+
+        Thread reader = neoLogcatThread;
+        neoLogcatThread = null;
+        if (reader != null) reader.interrupt();
     }
 
     private void loadNeoRagexBackground() {
@@ -1125,6 +1233,7 @@ public final class MainActivity extends Activity {
         }
 
         Uri previewsUri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
+        if (previewsUri != null) prepareNeoPreviewCacheAsync(previewsUri);
         if (previewsUri == null) {
             neoPreviewImage.setImageDrawable(null);
             neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("NO PREVIEW"));
@@ -1181,30 +1290,209 @@ public final class MainActivity extends Activity {
     private Bitmap decodeNeoPreview(Uri previewsUri, String setId) throws IOException {
         if (previewsUri == null) return null;
         String baseName = setId.toLowerCase(Locale.ROOT);
+        File cacheDirectory = getNeoPreviewCacheDirectory(previewsUri);
+        File completeMarker = new File(cacheDirectory, ".complete");
+
+        // Once extraction finishes, previews are simple local file reads. This
+        // avoids reopening and decompressing the entire ZIP for every selection.
+        if (completeMarker.isFile()) {
+            File webp = new File(cacheDirectory, baseName + ".webp");
+            if (webp.isFile()) {
+                Bitmap result = decodeSampledBitmapFile(webp, 720, 504);
+                if (result != null) return result;
+            }
+            File png = new File(cacheDirectory, baseName + ".png");
+            return png.isFile() ? decodeSampledBitmapFile(png, 720, 504) : null;
+        }
+
+        // First-run fallback: decode this selection directly while the
+        // background extraction worker prepares the rest of the archive.
         String webpName = baseName + ".webp";
         String pngName = baseName + ".png";
         byte[] pngFallback = null;
-
         try (InputStream input = getContentResolver().openInputStream(previewsUri);
              java.util.zip.ZipInputStream zip = input == null ? null
                      : new java.util.zip.ZipInputStream(input)) {
             if (zip == null) throw new IOException("Could not open previews ZIP.");
-
             java.util.zip.ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
-                if (entry.isDirectory() || entry.getName().contains("/")) continue;
+                if (entry.isDirectory() || entry.getName().contains("/")
+                        || entry.getName().contains("\\")) {
+                    continue;
+                }
                 String entryName = entry.getName();
                 if (webpName.equalsIgnoreCase(entryName)) {
-                    byte[] bytes = readZipEntryLimited(zip, 8 * 1024 * 1024);
+                    byte[] bytes = readZipEntryLimited(zip, MAX_PREVIEW_IMAGE_BYTES);
                     Bitmap webp = decodeBitmapBytes(bytes, 720, 504);
                     if (webp != null) return webp;
                 } else if (pngName.equalsIgnoreCase(entryName) && pngFallback == null) {
-                    pngFallback = readZipEntryLimited(zip, 8 * 1024 * 1024);
+                    pngFallback = readZipEntryLimited(zip, MAX_PREVIEW_IMAGE_BYTES);
                 }
             }
         }
-
         return pngFallback == null ? null : decodeBitmapBytes(pngFallback, 720, 504);
+    }
+
+    private Bitmap decodeSampledBitmapFile(File file, int maxWidth, int maxHeight) {
+        if (file == null || !file.isFile()) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = calculateInSampleSize(
+                bounds.outWidth, bounds.outHeight, maxWidth, maxHeight);
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private File getNeoPreviewCacheDirectory(Uri previewsUri) throws IOException {
+        if (previewsUri == null) throw new IOException("No previews ZIP is selected.");
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(previewsUri.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder name = new StringBuilder("archive-");
+            for (byte value : digest) {
+                name.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+            }
+            return new File(new File(getCacheDir(), "neolith-previews"), name.toString());
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IOException("SHA-256 is unavailable for the preview cache.", exception);
+        }
+    }
+
+    private void prepareNeoPreviewCacheAsync(Uri previewsUri) {
+        if (previewsUri == null) return;
+        final File cacheDirectory;
+        try {
+            cacheDirectory = getNeoPreviewCacheDirectory(previewsUri);
+        } catch (IOException exception) {
+            Log.w("Geolith", "Could not create preview cache path.", exception);
+            return;
+        }
+        if (new File(cacheDirectory, ".complete").isFile()) return;
+
+        String cacheKey = previewsUri.toString();
+        if (!previewCachePreparing.add(cacheKey)) return;
+
+        Thread worker = new Thread(() -> {
+            try {
+                int count = extractNeoPreviewArchive(previewsUri, cacheDirectory);
+                Log.i("Geolith", "Preview cache ready: " + count + " images.");
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && neoSelectedGame != null) {
+                        loadNeoPreview(neoSelectedGame);
+                    }
+                });
+            } catch (Exception exception) {
+                Log.w("Geolith", "Preview archive extraction failed.", exception);
+            } finally {
+                previewCachePreparing.remove(cacheKey);
+            }
+        }, "Geolith-PreviewCache");
+        worker.setPriority(Thread.NORM_PRIORITY - 1);
+        worker.start();
+    }
+
+    private int extractNeoPreviewArchive(Uri previewsUri, File cacheDirectory)
+            throws IOException {
+        File parent = cacheDirectory.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+            throw new IOException("Could not create the preview cache directory.");
+        }
+
+        File staging = new File(parent, cacheDirectory.getName() + ".tmp");
+        deleteNeoPreviewDirectory(staging);
+        if (!staging.mkdirs()) {
+            throw new IOException("Could not create the temporary preview cache.");
+        }
+
+        int extracted = 0;
+        int imageEntriesSeen = 0;
+        long totalBytes = 0L;
+        byte[] buffer = new byte[32 * 1024];
+
+        try {
+            try (InputStream input = getContentResolver().openInputStream(previewsUri);
+                 java.util.zip.ZipInputStream zip = input == null ? null
+                         : new java.util.zip.ZipInputStream(input)) {
+                if (zip == null) throw new IOException("Could not open the previews ZIP.");
+
+                java.util.zip.ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory()) continue;
+                    String entryName = entry.getName();
+                    if (entryName.contains("/") || entryName.contains("\\")) continue;
+
+                    String lowerName = entryName.toLowerCase(Locale.ROOT);
+                    if (!lowerName.matches("[a-z0-9][a-z0-9._-]*\\.(webp|png)$")) {
+                        continue;
+                    }
+                    imageEntriesSeen++;
+                    if (imageEntriesSeen > MAX_PREVIEW_ARCHIVE_FILES) {
+                        throw new IOException("The previews ZIP contains too many images.");
+                    }
+
+                    File destination = new File(staging, lowerName);
+                    long entryBytes = 0L;
+                    boolean oversized = false;
+                    try (BufferedOutputStream output = new BufferedOutputStream(
+                            new FileOutputStream(destination))) {
+                        int amount;
+                        while ((amount = zip.read(buffer)) != -1) {
+                            entryBytes += amount;
+                            totalBytes += amount;
+                            if (totalBytes > MAX_PREVIEW_CACHE_BYTES) {
+                                throw new IOException("The previews ZIP exceeds the 256 MB cache limit.");
+                            }
+                            if (entryBytes <= MAX_PREVIEW_IMAGE_BYTES) {
+                                output.write(buffer, 0, amount);
+                            } else {
+                                oversized = true;
+                            }
+                        }
+                        output.flush();
+                    }
+
+                    if (oversized || entryBytes == 0L) {
+                        destination.delete();
+                    } else {
+                        extracted++;
+                    }
+                }
+            }
+
+            if (extracted == 0) {
+                throw new IOException("No top-level PNG or WebP previews were found.");
+            }
+
+            File marker = new File(staging, ".complete");
+            try (FileOutputStream output = new FileOutputStream(marker)) {
+                output.write(Integer.toString(extracted).getBytes(StandardCharsets.UTF_8));
+                output.flush();
+            }
+
+            deleteNeoPreviewDirectory(cacheDirectory);
+            if (!staging.renameTo(cacheDirectory)) {
+                throw new IOException("Could not finalize the preview cache directory.");
+            }
+            return extracted;
+        } catch (IOException exception) {
+            deleteNeoPreviewDirectory(staging);
+            throw exception;
+        }
+    }
+
+    private boolean deleteNeoPreviewDirectory(File file) {
+        if (file == null || !file.exists()) return true;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteNeoPreviewDirectory(child);
+            }
+        }
+        return file.delete();
     }
 
     private byte[] readZipEntryLimited(InputStream input, int limit) throws IOException {
@@ -1537,7 +1825,6 @@ public final class MainActivity extends Activity {
                     target = getScrollX() >= pageWidth / 2 ? 1 : 0;
                 }
                 smoothScrollTo(target * pageWidth, 0);
-                addNeoEvent(target == 0 ? "GAMES page" : "OPTIONS page");
                 return true;
             }
             return super.onTouchEvent(event);
@@ -1670,6 +1957,9 @@ public final class MainActivity extends Activity {
         Uri previous = getSavedNeoThemeAsset(preferenceKey);
         getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .edit().putString(preferenceKey, uri.toString()).apply();
+        if (requestCode == REQUEST_SELECT_NEO_PREVIEWS) {
+            prepareNeoPreviewCacheAsync(uri);
+        }
         if (previous != null && !previous.equals(uri)) {
             try {
                 getContentResolver().releasePersistableUriPermission(previous,
@@ -3106,6 +3396,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopNeoLogCapture();
         neoPreviewCache.evictAll();
         if (neoIntroAnimator != null) {
             neoIntroAnimator.cancel();
