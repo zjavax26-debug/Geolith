@@ -17,11 +17,11 @@ The JNI layer passes the selected BIOS ZIP to the core through its in-memory BIO
 
 The catalog supplies the exact set ID and real game title for each supported entry. Lithogen searches the selected game ZIP first by exact ROM member name, then searches the supplied parent-set and BIOS archives, and finally uses its CRC-based fallback where supported. Android opens these archives through their persisted SAF document descriptors; source ZIPs are not copied into app storage or cache.
 
-Members are not substituted solely because their basenames match with different extensions. Missing required members remain conversion failures rather than guesses.
+The default resolver first matches the complete member filename, case-insensitively, and then falls back to the recipe CRC. The legacy NeoRAGEx alias is an explicit exception: a top-level member ending in `.rom` may match a requested MAME member only when the complete basename before the extension is identical (for example, `201-p1.rom` → `201-p1.p1`). This alias only locates the member; normal CRC checks still run. A different CRC is accepted only by the existing non-strict compatibility retry, and its warning is forwarded to the NeoLith EVENTS Logcat view. Prefix matching, file-order matching and arbitrary extension substitution remain unsupported. Missing required members still fail.
 
 ## Conversion policy
 
-The app attempts strict CRC validation first. If Lithogen returns only a CRC mismatch, JNI removes any partial output and retries with strict_crc = 0. Warnings are suppressed from the user-facing flow. Missing required members, unknown set IDs, unsupported recipes and I/O errors remain failures.
+The app attempts strict CRC validation first. If Lithogen returns only a CRC mismatch, JNI removes any partial output and retries with strict_crc = 0. The compatibility retry forwards Lithogen warnings to Android Logcat under the `Geolith` tag, which NeoLith displays in its EVENTS panel. Missing required members, unknown set IDs, unsupported recipes and I/O errors remain failures.
 
 This is an interoperability fallback, not proof that the archive is byte-identical to the reference dump. A successful conversion may still contain graphics or other differences. Standard matching archives continue to convert on the strict path.
 
