@@ -1126,6 +1126,7 @@ public final class MainActivity extends Activity {
 
         Uri previewsUri = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
         if (previewsUri == null) {
+            neoPreviewImage.setImageDrawable(null);
             neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("NO PREVIEW"));
             neoPreviewPlaceholder.setVisibility(View.VISIBLE);
             return;
@@ -1166,6 +1167,7 @@ public final class MainActivity extends Activity {
                     neoPreviewImage.setImageBitmap(result);
                     neoPreviewPlaceholder.setVisibility(View.GONE);
                 } else {
+                    neoPreviewImage.setImageDrawable(null);
                     neoPreviewPlaceholder.setText(
                             NeoRageFontAtlas.styledText("NO PREVIEW"));
                     neoPreviewPlaceholder.setVisibility(View.VISIBLE);
@@ -1379,8 +1381,8 @@ public final class MainActivity extends Activity {
             float y = event.getY();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    ViewParent parent = getParent();
-                    if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+                    ViewParent downParent = getParent();
+                    if (downParent != null) downParent.requestDisallowInterceptTouchEvent(true);
                     calculateThumb();
                     if (y < trackTop()) {
                         scrollView.smoothScrollBy(0, -dp(34));
@@ -1409,8 +1411,8 @@ public final class MainActivity extends Activity {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     dragging = false;
-                    ViewParent parent = getParent();
-                    if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+                    ViewParent upParent = getParent();
+                    if (upParent != null) upParent.requestDisallowInterceptTouchEvent(false);
                     performClick();
                     return true;
                 default:
