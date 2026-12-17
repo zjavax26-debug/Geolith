@@ -24,7 +24,7 @@ public final class NeoRageFontAtlas {
     // Atlas2 character order, including Spanish Latin-1 glyphs. The last six
     // characters complete printable ASCII and use small hand-authored patterns.
     private static final String CHARACTERS =
-            " !¡\"#$%&'\\u0060()[]*+,-./:;<=>?¿@_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzáéíóúüñÁÉÍÓÚÜÑ\\^{}|~";
+            " !¡\"#$%&'\u0060()[]*+,-./:;<=>?¿@_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzáéíóúüñÁÉÍÓÚÜÑ\\^{}|~";
 
     // Eight row bytes per glyph, encoded once to keep the source compact.
     private static final String GLYPH_DATA =
