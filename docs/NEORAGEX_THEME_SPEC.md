@@ -53,6 +53,13 @@ The two pages move horizontally as a single layout: a left swipe from GAMES reve
 The first page is the visual entry point. The second page is a separate page, not a continuation of a vertically scrolling home screen.
 
 ## 2.1 Interaction details
+## 2.2 NeoLith visual refinements
+
+- Remove the GEOLITH title and overflow-menu buttons from the top of both GAMES and OPTIONS. The two windows occupy the recovered vertical space.
+- The PREVIEW window has a transparent interior; the chosen background remains visible when no preview image exists. Do not display a separate selected-game name footer.
+- Bundle the CC0 Pixel Operator Mono bitmap-style font for NeoLith text. Default-theme typography remains unchanged.
+- The right side of GAMELIST uses a custom classic scrollbar: blue up/down arrow buttons, a light track and a blue thumb that can be dragged for fast scrolling. Track taps page-scroll and arrow taps move the list a row at a time.
+
 
 - The currently selected game row is highlighted yellow.
 - Tapping a non-selected row selects it and requests its preview.
