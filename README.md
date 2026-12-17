@@ -34,9 +34,11 @@ Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected s
 
 The catalog is searchable and displayed in a bounded, scrollable list. Only ten rows are visible at once. `neogeo.zip` and `aes.zip` are detected separately as BIOS archives and are not shown as games.
 
-Each conversion checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith silently retries in compatibility mode. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures. The compatibility retry allows some legacy variants to open when their bytes differ from the reference dump; this can result in incorrect graphics or other differences and is not a guarantee of full compatibility.
+Each conversion checks the recipe's reference CRCs. If the only rejection is a CRC mismatch, Geolith retries in compatibility mode and sends accepted CRC warnings to the NeoLith **EVENTS** log. Missing required ROMs, unknown set names, unsupported recipes and I/O errors remain hard failures. A compatibility retry allows some legacy variants to open when their bytes differ from the reference dump; this can result in incorrect graphics or other differences and is not a guarantee of full compatibility.
 
-There is no DAT import step: the supported game catalog and its conversion recipes are included with Lithogen. ROMs are identified by their catalog set IDs; ZIP members with unrelated filenames or extensions are not guessed.
+For legacy NeoRAGEx PC archives, Lithogen also accepts a narrowly-scoped member-name alias: a member named `<exact MAME chip stem>.rom` may match the database member with the same stem and a different extension (for example, `201-c1.rom` for `201-c1.c1`). The alias is exact and case-insensitive; it does not match by prefix, member order or approximate name. CRC validation still runs, and accepted CRC differences are reported in EVENTS. This work is being developed on the `neoragex-romset-compat` branch.
+
+There is no DAT import step: the supported game catalog and its conversion recipes are included with Lithogen. ROMs are identified by their catalog set IDs; unrelated member names are not guessed. The exact-stem `.rom` alias is the explicit legacy-format exception.
 
 ## BIOS
 
