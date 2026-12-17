@@ -65,7 +65,7 @@ The first page is the visual entry point. The second page is a separate page, no
 - Tapping a non-selected row selects it and requests its preview.
 - Tapping the already-yellow selected row launches the existing converted .NEO image, or converts the matching source ZIP and launches it after conversion.
 - A game row with no compatible source ZIP and no converted .NEO image remains non-launchable.
-- The redundant GAMES back button and OPTIONS heading at the top of the OPTIONS page are omitted. The bottom GAMES/OPTIONS indicator and swipe navigation remain.
+- The GEOLITH title and overflow button are omitted from both page headers. The OPTIONS list includes a CHANGE THEME item so users can return to Default without restoring the removed header. The bottom GAMES/OPTIONS indicator and swipe navigation remain.
 - The background is drawn across a virtual two-page canvas. As the pager scrolls, the background scroll offset follows it, so wide/landscape images reveal a different section on OPTIONS rather than staying fixed.
 
 ## 3. Window opening animation
