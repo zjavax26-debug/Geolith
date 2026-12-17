@@ -2528,7 +2528,6 @@ public final class MainActivity extends Activity {
             neoSelectedGame = gameCatalog.get(0);
             loadNeoPreview(neoSelectedGame);
         }
-        }
 
         if (neoGameListHeading != null) {
             int selectedPosition = 0;
