@@ -1,0 +1,73 @@
+diff --git a/src/zipio.c b/src/zipio.c
+--- a/src/zipio.c
++++ b/src/zipio.c
+@@ -29,6 +29,45 @@ static int name_eq(const char *entry, const char *want)
+     return *base == '\0' && *want == '\0';
+ }
+ 
++/*
++ * Legacy NeoRAGEx PC archives use the same chip basename as MAME, but
++ * store every chip member with a generic ".rom" extension. Lithogen's
++ * database keeps the MAME chip extension (.p1, .s1, .c1, etc.).
++ *
++ * Accept only an exact, case-insensitive basename match from a ".rom"
++ * archive member. This does not guess by prefix or file order. The normal
++ * CRC validation in nc_regions_build() still runs after the member is read;
++ * the frontend's explicit non-strict retry remains responsible for known
++ * legacy CRC variants.
++ */
++static int legacy_neoragex_rom_name_eq(const char *entry, const char *want)
++{
++    const char *entry_base = entry;
++    const char *want_base = want;
++    const char *p;
++    const char *entry_ext;
++    const char *want_ext;
++    size_t entry_stem_len;
++    size_t want_stem_len;
++    size_t i;
++
++    if (!entry || !want)
++        return 0;
++
++    for (p = entry; *p; p++)
++        if (*p == '/' || *p == '\\')
++            entry_base = p + 1;
++    for (p = want; *p; p++)
++        if (*p == '/' || *p == '\\')
++            want_base = p + 1;
++
++    entry_ext = strrchr(entry_base, '.');
++    want_ext = strrchr(want_base, '.');
++    if (!entry_ext || !want_ext || strlen(entry_ext) != 4)
++        return 0;
++
++    if (tolower((unsigned char)entry_ext[1]) != 'r' ||
++        tolower((unsigned char)entry_ext[2]) != 'o' ||
++        tolower((unsigned char)entry_ext[3]) != 'm')
++        return 0;
++
++    entry_stem_len = (size_t)(entry_ext - entry_base);
++    want_stem_len = (size_t)(want_ext - want_base);
++    if (entry_stem_len == 0 || entry_stem_len != want_stem_len)
++        return 0;
++
++    for (i = 0; i < entry_stem_len; i++) {
++        if (tolower((unsigned char)entry_base[i]) !=
++            tolower((unsigned char)want_base[i]))
++            return 0;
++    }
++    return 1;
++}
++
+ nc_zipset *nc_zipset_open(const char *const *paths, size_t npaths, char *err)
+ {
+@@ -100,7 +139,8 @@ uint8_t *nc_zipset_read(nc_zipset *zs, const char *name, uint32_t crc,
+             char fname[512];
+             mz_zip_reader_get_filename(za, i, fname, sizeof(fname));
+-            if (name_eq(fname, name))
++            if (name_eq(fname, name) ||
++                legacy_neoragex_rom_name_eq(fname, name))
+                 return extract(za, i, out_len, out_crc);
+         }
+     }
