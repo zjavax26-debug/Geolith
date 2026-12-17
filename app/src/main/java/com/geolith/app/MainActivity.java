@@ -388,16 +388,31 @@ public final class MainActivity extends Activity {
     }
 
     private void applySystemBarColors() {
-        boolean dark = "neoragex".equals(selectedMainTheme) || isDarkTheme();
+        boolean neoLith = "neoragex".equals(selectedMainTheme);
         getWindow().setStatusBarColor(backgroundColor);
         getWindow().setNavigationBarColor(backgroundColor);
+
         View decor = getWindow().getDecorView();
         int flags = decor.getSystemUiVisibility();
-        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                | immersiveFlags);
+
+        if (neoLith) {
+            // NeoLith follows the original full-screen NeoRAGEx presentation.
+            // IMMERSIVE_STICKY allows a temporary system-bar reveal by swipe.
+            flags |= immersiveFlags;
+            decor.setSystemUiVisibility(flags);
+            return;
         }
-        if (!dark) {
+
+        if (!isDarkTheme()) {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
@@ -691,10 +706,11 @@ public final class MainActivity extends Activity {
         neoSelectedGameLabel = null;
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.39f);
-        previewParams.bottomMargin = dp(5);
+        previewParams.bottomMargin = dp(1);
         page.addView(previewWindow, previewParams);
 
-        page.addView(buildNeoPageNavigation(0));
+        page.addView(buildNeoFooter(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
         return page;
     }
 
@@ -906,10 +922,11 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams eventsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.52f);
-        eventsParams.bottomMargin = dp(5);
+        eventsParams.bottomMargin = dp(1);
         page.addView(eventsWindow, eventsParams);
 
-        page.addView(buildNeoPageNavigation(1));
+        page.addView(buildNeoFooter(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
         return page;
     }
 
@@ -978,25 +995,13 @@ public final class MainActivity extends Activity {
         parent.addView(button, params);
     }
 
-    private View buildNeoPageNavigation(int page) {
-        LinearLayout navigation = new LinearLayout(this);
-        navigation.setGravity(Gravity.CENTER);
-        TextView games = neoLabel(page == 0 ? "● GAMES" : "○ GAMES", 11, true);
-        games.setPadding(dp(12), dp(6), dp(12), dp(6));
-        games.setOnClickListener(view -> setNeoPage(0));
-        TextView options = neoLabel(page == 1 ? "● OPTIONS" : "○ OPTIONS", 11, true);
-        options.setPadding(dp(12), dp(6), dp(12), dp(6));
-        options.setOnClickListener(view -> setNeoPage(1));
-        navigation.addView(games);
-        navigation.addView(options);
-        return navigation;
-    }
-
-    private void setNeoPage(int page) {
-        if (neoPager == null) return;
-        int target = page == 1 ? 1 : 0;
-        neoPager.smoothScrollTo(target * neoPager.getPageWidth(), 0);
-        addNeoEvent(target == 0 ? "GAMES opened" : "OPTIONS opened");
+    private TextView buildNeoFooter() {
+        TextView footer = neoLabel("Snk-NeoFighters Team", 12, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setSingleLine(true);
+        footer.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        footer.setPadding(0, 0, 0, 0);
+        return footer;
     }
 
     private void showNeoMachineSettings() {
@@ -1733,8 +1738,19 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && "neoragex".equals(selectedMainTheme)) {
+            applySystemBarColors();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if ("neoragex".equals(selectedMainTheme)) {
+            applySystemBarColors();
+        }
         if (replayDialog != null && replayDialog.isShowing()) {
             refreshReplayLibrary();
         }
@@ -2481,7 +2497,17 @@ public final class MainActivity extends Activity {
         }
 
         if (neoGameListHeading != null) {
-            neoGameListHeading.setText(NeoRageFontAtlas.styledText("GAMELIST (" + gameCatalog.size() + ")"));
+            int selectedPosition = 0;
+            if (neoSelectedGame != null) {
+                for (int i = 0; i < gameCatalog.size(); i++) {
+                    if (neoSelectedGame.setId.equals(gameCatalog.get(i).setId)) {
+                        selectedPosition = i + 1;
+                        break;
+                    }
+                }
+            }
+            String heading = "GAMELIST (" + selectedPosition + "/" + gameCatalog.size() + ")";
+            neoGameListHeading.setText(NeoRageFontAtlas.styledText(heading));
         }
 
         for (GameCatalogEntry game : gameCatalog) {
@@ -2524,7 +2550,7 @@ public final class MainActivity extends Activity {
         row.setPadding(dp(7), dp(2), dp(5), dp(2));
         row.setBackgroundColor(selected ? Color.rgb(226, 222, 0) : Color.TRANSPARENT);
         row.setTextColor(selected ? Color.rgb(5, 8, 25)
-                : (available ? primaryText : Color.rgb(115, 123, 157)));
+                : (available ? primaryText : Color.rgb(162, 161, 168)));
         row.setAlpha(converting ? 0.65f : 1f);
         row.setMinHeight(dp(34));
         row.setOnClickListener(view -> {
