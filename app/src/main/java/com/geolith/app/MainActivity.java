@@ -32,8 +32,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.util.LruCache;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -105,10 +103,8 @@ public final class MainActivity extends Activity {
     private TextView neoPreviewPlaceholder;
     private TextView neoFooter;
     private TextView neoGameListHeading;
-    private TextView neoSelectedGameLabel;
     private LinearLayout neoEventsList;
     private LinearLayout neoGamesPage;
-    private LinearLayout neoOptionsPage;
     private LinearLayout neoGameListWindow;
     private LinearLayout neoPreviewWindow;
     private View neoIntroOverlay;
@@ -167,8 +163,6 @@ public final class MainActivity extends Activity {
         } else {
             applyAppearanceColors();
         }
-        applySystemBarColors();
-
         if (neoRagexActive) {
             buildNeoRagexUi(firstActivityInProcess);
             refreshRomLibrary();
@@ -330,6 +324,7 @@ public final class MainActivity extends Activity {
         replaysButton.setOnClickListener(view -> showReplayWindow());
 
         setContentView(content);
+        applySystemBarColors();
         refreshRomLibrary();
     }
 
@@ -405,19 +400,30 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(backgroundColor);
         window.setNavigationBarColor(backgroundColor);
 
-        // NeoLith is edge-to-edge and hides both system bars. Default restores
-        // normal window fitting and explicitly shows the system bars.
-        window.setDecorFitsSystemWindows(!neoLith);
-        WindowInsetsController controller = window.getInsetsController();
-        if (controller == null) return;
+        View decor = window.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+
+        flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                | immersiveFlags);
 
         if (neoLith) {
-            controller.setSystemBarsBehavior(
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            controller.hide(WindowInsets.Type.systemBars());
-        } else {
-            controller.show(WindowInsets.Type.systemBars());
+            // Use Android's long-supported immersive mode for Android 11+.
+            // System bars can be revealed temporarily with a swipe.
+            flags |= immersiveFlags;
+        } else if (!isDarkTheme()) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
         }
+        decor.setSystemUiVisibility(flags);
     }
 
     private GradientDrawable roundedBackground(int fill, int stroke, int radiusDp,
@@ -621,11 +627,11 @@ public final class MainActivity extends Activity {
                 pageWidth * 2, ViewGroup.LayoutParams.MATCH_PARENT));
 
         neoGamesPage = buildNeoGamesPage(pageWidth);
-        neoOptionsPage = buildNeoOptionsPage(pageWidth);
+        LinearLayout optionsPage = buildNeoOptionsPage(pageWidth);
         if (playStartupIntro) neoGamesPage.setAlpha(0f);
         pages.addView(neoGamesPage, new LinearLayout.LayoutParams(
                 pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
-        pages.addView(neoOptionsPage, new LinearLayout.LayoutParams(
+        pages.addView(optionsPage, new LinearLayout.LayoutParams(
                 pageWidth, ViewGroup.LayoutParams.MATCH_PARENT));
         neoPager.addView(pages, new HorizontalScrollView.LayoutParams(
                 pageWidth * 2, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -710,7 +716,6 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
         previewWindow.addView(previewFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        neoSelectedGameLabel = null;
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.39f);
         previewParams.bottomMargin = dp(1);
@@ -1110,11 +1115,6 @@ public final class MainActivity extends Activity {
     private void loadNeoPreview(GameCatalogEntry game) {
         if (neoPreviewImage == null || neoPreviewPlaceholder == null) return;
         neoSelectedGame = game;
-        if (neoSelectedGameLabel != null) {
-            neoSelectedGameLabel.setText(NeoRageFontAtlas.styledText(
-                    game == null ? "No game selected" : game.title));
-        }
-
         long request = ++neoPreviewRequestId;
         if (game == null) {
             neoPreviewImage.setImageDrawable(null);
@@ -2129,16 +2129,6 @@ public final class MainActivity extends Activity {
         worker.start();
     }
 
-    private void addSectionTitle(LinearLayout parent, String text) {
-        TextView heading = new TextView(this);
-        heading.setText(text);
-        heading.setTextColor(primaryText);
-        heading.setTextSize(18);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        heading.setPadding(0, dp(8), 0, dp(10));
-        parent.addView(heading);
-    }
-
     private void addInfoCard(LinearLayout parent, String heading, String description) {
         LinearLayout card = createCard();
         TextView title = new TextView(this);
@@ -2537,9 +2527,7 @@ public final class MainActivity extends Activity {
         if (neoSelectedGame == null || !containsGameSet(neoSelectedGame.setId)) {
             neoSelectedGame = gameCatalog.get(0);
             loadNeoPreview(neoSelectedGame);
-        } else if (neoSelectedGameLabel != null
-                && !neoSelectedGame.title.contentEquals(neoSelectedGameLabel.getText())) {
-            loadNeoPreview(neoSelectedGame);
+        }
         }
 
         if (neoGameListHeading != null) {
