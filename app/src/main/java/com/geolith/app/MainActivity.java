@@ -97,7 +97,6 @@ public final class MainActivity extends Activity {
     private FrameLayout neoRoot;
     private NeoLithBackgroundView neoBackgroundImage;
     private NeoRagexScrollBar neoRagexScrollBar;
-    private Typeface neoPixelTypeface;
     private ImageView neoPreviewImage;
     private TextView neoPreviewPlaceholder;
     private TextView neoGameListHeading;
@@ -153,7 +152,6 @@ public final class MainActivity extends Activity {
                 : android.R.style.Theme_Material_Light_NoActionBar);
         if (neoRagexActive) {
             applyNeoRagexColors();
-            loadNeoPixelTypeface();
         } else {
             applyAppearanceColors();
         }
@@ -378,20 +376,6 @@ public final class MainActivity extends Activity {
             accentColor = Color.rgb(39, 94, 74);
             borderColor = Color.rgb(221, 221, 221);
         }
-    }
-
-    private void loadNeoPixelTypeface() {
-        try {
-            neoPixelTypeface = Typeface.createFromAsset(
-                    getAssets(), "fonts/PixelOperatorMono.ttf");
-        } catch (RuntimeException exception) {
-            neoPixelTypeface = Typeface.MONOSPACE;
-        }
-    }
-
-    private Typeface neoTypeface(boolean bold) {
-        Typeface base = neoPixelTypeface != null ? neoPixelTypeface : Typeface.MONOSPACE;
-        return Typeface.create(base, bold ? Typeface.BOLD : Typeface.NORMAL);
     }
 
     private void applyNeoRagexColors() {
@@ -863,22 +847,20 @@ public final class MainActivity extends Activity {
         LinearLayout quickToggles = new LinearLayout(this);
         quickToggles.setOrientation(LinearLayout.HORIZONTAL);
         CheckBox neoRewind = new CheckBox(this);
-        neoRewind.setText("REWIND");
+        neoRewind.setText(NeoRageFontAtlas.styledText("REWIND"));
         neoRewind.setTextColor(primaryText);
         neoRewind.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
         neoRewind.setTextSize(11);
-        neoRewind.setTypeface(neoTypeface(false));
         neoRewind.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true));
         neoRewind.setOnCheckedChangeListener((button, checked) ->
                 getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE).edit()
                         .putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked).apply());
         CheckBox neoTas = new CheckBox(this);
-        neoTas.setText("TAS");
+        neoTas.setText(NeoRageFontAtlas.styledText("TAS"));
         neoTas.setTextColor(primaryText);
         neoTas.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
         neoTas.setTextSize(11);
-        neoTas.setTypeface(neoTypeface(false));
         neoTas.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true));
         neoTas.setOnCheckedChangeListener((button, checked) ->
@@ -946,7 +928,6 @@ public final class MainActivity extends Activity {
         window.setBackground(frame);
 
         TextView heading = neoLabel(title, 12, true);
-        heading.setTypeface(neoTypeface(true));
         heading.setPadding(dp(5), dp(1), dp(5), dp(5));
         window.addView(heading, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
@@ -955,21 +936,21 @@ public final class MainActivity extends Activity {
 
     private TextView neoLabel(String text, int sizeSp, boolean bold) {
         TextView label = new TextView(this);
-        label.setText(text);
+        label.setText(NeoRageFontAtlas.styledText(text));
         label.setTextColor(primaryText);
         label.setTextSize(sizeSp);
-        label.setTypeface(neoTypeface(bold));
+        label.setTypeface(Typeface.create(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL));
         label.setIncludeFontPadding(false);
         return label;
     }
 
     private Button neoButton(String text, boolean highlighted) {
         Button button = new Button(this);
-        button.setText(text);
+        button.setText(NeoRageFontAtlas.styledText(text));
         button.setAllCaps(false);
         button.setTextColor(highlighted ? Color.WHITE : primaryText);
         button.setTextSize(13);
-        button.setTypeface(neoTypeface(true));
+        button.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(5), 0, dp(5), 0);
@@ -1117,16 +1098,16 @@ public final class MainActivity extends Activity {
         if (neoPreviewImage == null || neoPreviewPlaceholder == null) return;
         neoSelectedGame = game;
         if (neoSelectedGameLabel != null) {
-            neoSelectedGameLabel.setText(game == null ? "No game selected" : game.title);
+            neoSelectedGameLabel.setText(NeoRageFontAtlas.styledText(game == null ? "No game selected" : game.title));
         }
         long request = ++neoPreviewRequestId;
         if (game == null) {
             neoPreviewImage.setImageDrawable(null);
-            neoPreviewPlaceholder.setText("SELECT A GAME");
+            neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("SELECT A GAME"));
             neoPreviewPlaceholder.setVisibility(View.VISIBLE);
             return;
         }
-        neoPreviewPlaceholder.setText("LOADING PREVIEW...");
+        neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText("LOADING PREVIEW..."));
         neoPreviewPlaceholder.setVisibility(View.VISIBLE);
         Thread worker = new Thread(() -> {
             Bitmap bitmap = null;
@@ -1148,7 +1129,7 @@ public final class MainActivity extends Activity {
                 if (previous != null && previous != result && !previous.isRecycled()) {
                     previous.recycle();
                 }
-                neoPreviewPlaceholder.setText(result == null ? "NO PREVIEW" : "");
+                neoPreviewPlaceholder.setText(NeoRageFontAtlas.styledText(result == null ? "NO PREVIEW" : ""));
                 neoPreviewPlaceholder.setVisibility(result == null ? View.VISIBLE : View.GONE);
             });
         }, "Geolith-Neo-preview");
@@ -2500,7 +2481,7 @@ public final class MainActivity extends Activity {
         }
 
         if (neoGameListHeading != null) {
-            neoGameListHeading.setText("GAMELIST (" + gameCatalog.size() + ")");
+            neoGameListHeading.setText(NeoRageFontAtlas.styledText("GAMELIST (" + gameCatalog.size() + ")"));
         }
 
         for (GameCatalogEntry game : gameCatalog) {
