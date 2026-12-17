@@ -2,7 +2,7 @@ name: Geolith and Lithogen native checks (ARM64)
 
 on:
   push:
-    branches: [main]
+    branches: [main, neoragex-romset-compat]
     paths:
       - "native/geolith-lithogen/**"
       - "patches/geolith/**"
@@ -51,7 +51,10 @@ jobs:
         run: |
           git -C third_party/lithogen apply --check "$GITHUB_WORKSPACE/patches/lithogen/0002-read-rom-from-open-stream.patch"
           git -C third_party/lithogen apply "$GITHUB_WORKSPACE/patches/lithogen/0002-read-rom-from-open-stream.patch"
+          git -C third_party/lithogen apply --check "$GITHUB_WORKSPACE/patches/lithogen/0003-neoragex-pc-rom-member-alias.patch"
+          git -C third_party/lithogen apply "$GITHUB_WORKSPACE/patches/lithogen/0003-neoragex-pc-rom-member-alias.patch"
           grep -q "lithogen_convert_cfile" third_party/lithogen/src/lithogen.c
+          grep -q "legacy_neoragex_rom_name_eq" third_party/lithogen/src/zipio.c
 
       - name: Apply CRC-verified BIOS member aliases
         run: python3 patches/geolith/apply-crc-verified-bios-aliases.py
