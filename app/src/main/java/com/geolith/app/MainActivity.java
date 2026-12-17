@@ -859,6 +859,7 @@ public final class MainActivity extends Activity {
         addNeoOption(options, "MACHINE SETTINGS", this::showNeoMachineSettings);
         addNeoOption(options, "REPLAY & TAS", this::showReplayWindow);
         addNeoOption(options, "THEME FILES", this::showNeoRagexConfigDialog);
+        addNeoOption(options, "CHANGE THEME", this::showMainThemePicker);
         LinearLayout quickToggles = new LinearLayout(this);
         quickToggles.setOrientation(LinearLayout.HORIZONTAL);
         CheckBox neoRewind = new CheckBox(this);
