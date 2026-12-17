@@ -96,6 +96,8 @@ public final class MainActivity extends Activity {
 
     private FrameLayout neoRoot;
     private NeoLithBackgroundView neoBackgroundImage;
+    private NeoRagexScrollBar neoRagexScrollBar;
+    private Typeface neoPixelTypeface;
     private ImageView neoPreviewImage;
     private TextView neoPreviewPlaceholder;
     private TextView neoGameListHeading;
@@ -151,6 +153,7 @@ public final class MainActivity extends Activity {
                 : android.R.style.Theme_Material_Light_NoActionBar);
         if (neoRagexActive) {
             applyNeoRagexColors();
+            loadNeoPixelTypeface();
         } else {
             applyAppearanceColors();
         }
@@ -375,6 +378,20 @@ public final class MainActivity extends Activity {
             accentColor = Color.rgb(39, 94, 74);
             borderColor = Color.rgb(221, 221, 221);
         }
+    }
+
+    private void loadNeoPixelTypeface() {
+        try {
+            neoPixelTypeface = Typeface.createFromAsset(
+                    getAssets(), "fonts/PixelOperatorMono.ttf");
+        } catch (RuntimeException exception) {
+            neoPixelTypeface = Typeface.MONOSPACE;
+        }
+    }
+
+    private Typeface neoTypeface(boolean bold) {
+        Typeface base = neoPixelTypeface != null ? neoPixelTypeface : Typeface.MONOSPACE;
+        return Typeface.create(base, bold ? Typeface.BOLD : Typeface.NORMAL);
     }
 
     private void applyNeoRagexColors() {
@@ -633,19 +650,9 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoGamesPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(10), dp(14), dp(8));
+        page.setPadding(dp(14), dp(4), dp(14), dp(6));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = neoLabel("GEOLITH", 25, true);
-        header.addView(title, new LinearLayout.LayoutParams(
-                0, dp(42), 1f));
-        Button menu = neoButton("⋮", false);
-        menu.setTextSize(24);
-        menu.setOnClickListener(view -> showMainMenu(menu));
-        header.addView(menu, new LinearLayout.LayoutParams(dp(46), dp(42)));
-        page.addView(header);
-
+        // NeoLith starts directly with the game-list window.
         neoGameListWindow = createNeoWindow("GAMELIST");
         LinearLayout gamesWindow = neoGameListWindow;
         neoGameListHeading = (TextView) gamesWindow.getChildAt(0);
@@ -653,13 +660,25 @@ public final class MainActivity extends Activity {
         romList.setOrientation(LinearLayout.VERTICAL);
         romListScroll = new ScrollView(this);
         romListScroll.setFillViewport(false);
-        romListScroll.setVerticalScrollBarEnabled(true);
+        romListScroll.setVerticalScrollBarEnabled(false);
         romListScroll.setScrollbarFadingEnabled(false);
         romListScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         romListScroll.addView(romList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        gamesWindow.addView(romListScroll, new LinearLayout.LayoutParams(
+
+        FrameLayout listViewport = new FrameLayout(this);
+        FrameLayout.LayoutParams listScrollParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT);
+        listScrollParams.rightMargin = dp(22);
+        listViewport.addView(romListScroll, listScrollParams);
+        neoRagexScrollBar = new NeoRagexScrollBar(this);
+        FrameLayout.LayoutParams quickScrollParams = new FrameLayout.LayoutParams(
+                dp(22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
+        listViewport.addView(neoRagexScrollBar, quickScrollParams);
+        neoRagexScrollBar.bind(romListScroll);
+        gamesWindow.addView(listViewport, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.61f);
@@ -667,10 +686,10 @@ public final class MainActivity extends Activity {
         gamesParams.bottomMargin = dp(8);
         page.addView(gamesWindow, gamesParams);
 
-        neoPreviewWindow = createNeoWindow("PREVIEW");
+        neoPreviewWindow = createNeoWindow("PREVIEW", true);
         LinearLayout previewWindow = neoPreviewWindow;
         FrameLayout previewFrame = new FrameLayout(this);
-        previewFrame.setBackgroundColor(0xb908102e);
+        previewFrame.setBackgroundColor(Color.TRANSPARENT);
         neoPreviewImage = new ImageView(this);
         neoPreviewImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams imageParams = new FrameLayout.LayoutParams(
@@ -685,9 +704,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
         previewWindow.addView(previewFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        neoSelectedGameLabel = neoLabel("No game selected", 11, false);
-        neoSelectedGameLabel.setPadding(dp(3), dp(3), dp(3), 0);
-        previewWindow.addView(neoSelectedGameLabel);
+        neoSelectedGameLabel = null;
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.39f);
         previewParams.bottomMargin = dp(5);
@@ -831,18 +848,9 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(10), dp(14), dp(8));
+        page.setPadding(dp(14), dp(4), dp(14), dp(6));
 
-        // Keep only the overflow menu in this header. Page navigation is
-        // already available at the bottom and by horizontal swipe.
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        Button menu = neoButton("⋮", false);
-        menu.setTextSize(24);
-        menu.setOnClickListener(view -> showMainMenu(menu));
-        header.addView(menu, new LinearLayout.LayoutParams(dp(46), dp(42)));
-        page.addView(header);
-
+        // OPTIONS starts directly at its settings window, with no app header.
         LinearLayout optionsWindow = createNeoWindow("OPTIONS");
         LinearLayout options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -858,6 +866,7 @@ public final class MainActivity extends Activity {
         neoRewind.setTextColor(primaryText);
         neoRewind.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
         neoRewind.setTextSize(11);
+        neoRewind.setTypeface(neoTypeface(false));
         neoRewind.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true));
         neoRewind.setOnCheckedChangeListener((button, checked) ->
@@ -868,6 +877,7 @@ public final class MainActivity extends Activity {
         neoTas.setTextColor(primaryText);
         neoTas.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
         neoTas.setTextSize(11);
+        neoTas.setTypeface(neoTypeface(false));
         neoTas.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true));
         neoTas.setOnCheckedChangeListener((button, checked) ->
@@ -921,17 +931,21 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout createNeoWindow(String title) {
+        return createNeoWindow(title, false);
+    }
+
+    private LinearLayout createNeoWindow(String title, boolean transparentFill) {
         LinearLayout window = new LinearLayout(this);
         window.setOrientation(LinearLayout.VERTICAL);
         window.setPadding(dp(7), dp(5), dp(7), dp(6));
         GradientDrawable frame = new GradientDrawable();
-        frame.setColor(0xb8050a28);
+        frame.setColor(transparentFill ? Color.TRANSPARENT : 0xb8050a28);
         frame.setCornerRadius(dp(3));
         frame.setStroke(dp(3), Color.rgb(8, 45, 255));
         window.setBackground(frame);
 
         TextView heading = neoLabel(title, 12, true);
-        heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        heading.setTypeface(neoTypeface(true));
         heading.setPadding(dp(5), dp(1), dp(5), dp(5));
         window.addView(heading, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
@@ -943,7 +957,7 @@ public final class MainActivity extends Activity {
         label.setText(text);
         label.setTextColor(primaryText);
         label.setTextSize(sizeSp);
-        label.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
+        label.setTypeface(neoTypeface(bold));
         label.setIncludeFontPadding(false);
         return label;
     }
@@ -954,7 +968,7 @@ public final class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setTextColor(highlighted ? Color.WHITE : primaryText);
         button.setTextSize(13);
-        button.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        button.setTypeface(neoTypeface(true));
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(5), 0, dp(5), 0);
@@ -1215,6 +1229,169 @@ public final class MainActivity extends Activity {
             sample *= 2;
         }
         return sample;
+    }
+
+    private final class NeoRagexScrollBar extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path triangle = new Path();
+        private ScrollView scrollView;
+        private float thumbTop;
+        private float thumbHeight;
+        private float dragOffset;
+        private boolean dragging;
+
+        NeoRagexScrollBar(android.content.Context context) {
+            super(context);
+            paint.setStyle(Paint.Style.FILL);
+            arrowPaint.setColor(Color.WHITE);
+            arrowPaint.setStyle(Paint.Style.FILL);
+            setContentDescription("Fast game list scrolling");
+        }
+
+        void bind(ScrollView target) {
+            scrollView = target;
+            target.setOnScrollChangeListener((View view, int x, int y, int oldX, int oldY) ->
+                    invalidate());
+            target.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) ->
+                    invalidate());
+        }
+
+        private int maxScroll() {
+            if (scrollView == null || scrollView.getChildCount() == 0) return 0;
+            return Math.max(0, scrollView.getChildAt(0).getHeight() - scrollView.getHeight());
+        }
+
+        private float arrowHeight() {
+            return Math.min(dp(24), Math.max(dp(18), getHeight() * 0.07f));
+        }
+
+        private float trackTop() {
+            return arrowHeight();
+        }
+
+        private float trackBottom() {
+            return Math.max(trackTop(), getHeight() - arrowHeight());
+        }
+
+        private void calculateThumb() {
+            float trackHeight = Math.max(1f, trackBottom() - trackTop());
+            int max = maxScroll();
+            if (max <= 0 || scrollView == null || scrollView.getHeight() <= 0) {
+                thumbHeight = trackHeight;
+                thumbTop = trackTop();
+                return;
+            }
+            float ratio = scrollView.getHeight()
+                    / (float) Math.max(scrollView.getHeight(),
+                            scrollView.getChildAt(0).getHeight());
+            thumbHeight = Math.max(dp(28), trackHeight * ratio);
+            thumbHeight = Math.min(trackHeight, thumbHeight);
+            float free = Math.max(0f, trackHeight - thumbHeight);
+            thumbTop = trackTop() + free * (scrollView.getScrollY() / (float) max);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float width = getWidth();
+            float height = getHeight();
+            if (width <= 0f || height <= 0f) return;
+
+            float arrow = arrowHeight();
+            paint.setColor(Color.rgb(222, 229, 246));
+            canvas.drawRect(0, 0, width, height, paint);
+            paint.setColor(Color.rgb(6, 91, 240));
+            canvas.drawRect(0, 0, width, arrow, paint);
+            canvas.drawRect(0, height - arrow, width, height, paint);
+
+            paint.setColor(Color.rgb(0, 43, 170));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            canvas.drawRect(0.5f, 0.5f, width - 0.5f, height - 0.5f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            drawArrow(canvas, width * 0.5f, arrow * 0.5f, true);
+            drawArrow(canvas, width * 0.5f, height - arrow * 0.5f, false);
+
+            calculateThumb();
+            paint.setColor(Color.rgb(0, 88, 238));
+            canvas.drawRect(dp(2), thumbTop + dp(1),
+                    width - dp(2), thumbTop + thumbHeight - dp(1), paint);
+            paint.setColor(Color.rgb(81, 157, 255));
+            canvas.drawRect(dp(3), thumbTop + dp(2),
+                    Math.max(dp(4), width * 0.36f),
+                    thumbTop + thumbHeight - dp(2), paint);
+            paint.setColor(Color.rgb(0, 39, 158));
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            canvas.drawRect(dp(2), thumbTop + dp(1), width - dp(2),
+                    thumbTop + thumbHeight - dp(1), paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawArrow(Canvas canvas, float centerX, float centerY, boolean up) {
+            float halfW = dp(5);
+            float halfH = dp(3);
+            triangle.reset();
+            if (up) {
+                triangle.moveTo(centerX, centerY - halfH);
+                triangle.lineTo(centerX - halfW, centerY + halfH);
+                triangle.lineTo(centerX + halfW, centerY + halfH);
+            } else {
+                triangle.moveTo(centerX - halfW, centerY - halfH);
+                triangle.lineTo(centerX + halfW, centerY - halfH);
+                triangle.lineTo(centerX, centerY + halfH);
+            }
+            triangle.close();
+            canvas.drawPath(triangle, arrowPaint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (scrollView == null || maxScroll() <= 0) return true;
+            float y = event.getY();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    calculateThumb();
+                    if (y < trackTop()) {
+                        scrollView.smoothScrollBy(0, -dp(34));
+                    } else if (y > trackBottom()) {
+                        scrollView.smoothScrollBy(0, dp(34));
+                    } else if (y >= thumbTop && y <= thumbTop + thumbHeight) {
+                        dragging = true;
+                        dragOffset = y - thumbTop;
+                    } else {
+                        int page = Math.max(dp(80), scrollView.getHeight() - dp(40));
+                        scrollView.smoothScrollBy(0, y < thumbTop ? -page : page);
+                    }
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (dragging) {
+                        float trackHeight = Math.max(1f, trackBottom() - trackTop());
+                        float free = Math.max(1f, trackHeight - thumbHeight);
+                        float newTop = Math.max(trackTop(),
+                                Math.min(trackBottom() - thumbHeight, y - dragOffset));
+                        float fraction = (newTop - trackTop()) / free;
+                        scrollView.scrollTo(0, Math.round(maxScroll() * fraction));
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    performClick();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
+        }
     }
 
     private final class NeoLithBackgroundView extends View {
