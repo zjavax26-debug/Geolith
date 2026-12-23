@@ -3,7 +3,7 @@ name: Geolith signed release APK (ARM64)
 
 on:
   push:
-    branches: [main]
+    branches: [main, neolith-v2-ui]
     paths:
       - "app/**"
       - "patches/lithogen/**"
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   signed-release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/neolith-v2-ui'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -74,6 +74,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
+
+      - name: Run JVM unit tests
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Restore release keystore
         env:
