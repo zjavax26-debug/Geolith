@@ -132,6 +132,8 @@ public final class MainActivity extends Activity {
     private LinearLayout neoGamesPage;
     private LinearLayout neoGameListWindow;
     private LinearLayout neoPreviewWindow;
+    private Bitmap neoLithBarritaBitmap;
+    private Bitmap neoLithBarritaVerticalBitmap;
     private View neoIntroOverlay;
     private ValueAnimator neoIntroAnimator;
     private NeoRagexPager neoPager;
@@ -869,10 +871,9 @@ public final class MainActivity extends Activity {
             setClickable(true);
             setFocusable(false);
 
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeCap(Paint.Cap.SQUARE);
-            borderPaint.setStrokeWidth(dp(NeoLithWindowDrawable.BORDER_DP));
-            borderPaint.setColor(NeoLithWindowDrawable.BORDER_COLOR);
+            borderPaint.setStyle(Paint.Style.FILL);
+            borderPaint.setFilterBitmap(true);
+            borderPaint.setDither(true);
         }
 
         void setElapsed(long milliseconds) {
@@ -908,15 +909,31 @@ public final class MainActivity extends Activity {
                 float x2 = segments[i * 4 + 2];
                 float y2 = segments[i * 4 + 3];
                 if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) {
-                    borderPaint.setShader(NeoLithWindowDrawable.horizontalBorderShader(
-                            left - half, right + half, top));
+                    // Horizontal segment: crop the full barrita strip to the
+                    // portion already traced along this window edge.
+                    float y = (y1 + y2) * 0.5f;
+                    RectF destination = new RectF(
+                            left - half, y - half, right + half, y + half);
+                    canvas.save();
+                    canvas.clipRect(Math.min(x1, x2), y - half,
+                            Math.max(x1, x2), y + half);
+                    canvas.drawBitmap(neoLithBarritaBitmap, null, destination, borderPaint);
+                    canvas.restore();
                 } else {
-                    borderPaint.setShader(NeoLithWindowDrawable.verticalBorderShader(
-                            top - half, bottom + half, left));
+                    // Vertical edges use the same tiny PNG rotated once and
+                    // stretched down the complete side; clipping reveals only
+                    // the animated portion of that side.
+                    float x = (x1 + x2) * 0.5f;
+                    RectF destination = new RectF(
+                            x - half, top - half, x + half, bottom + half);
+                    canvas.save();
+                    canvas.clipRect(x - half, Math.min(y1, y2),
+                            x + half, Math.max(y1, y2));
+                    canvas.drawBitmap(neoLithBarritaVerticalBitmap,
+                            null, destination, borderPaint);
+                    canvas.restore();
                 }
-                canvas.drawLine(x1, y1, x2, y2, borderPaint);
             }
-            borderPaint.setShader(null);
 
             // The title shows as soon as the top edge has been drawn.
             if (window.getChildCount() > 0
@@ -1004,11 +1021,32 @@ public final class MainActivity extends Activity {
         return page;
     }
 
+    private void ensureNeoLithBarritaBitmaps() {
+        if (neoLithBarritaBitmap == null || neoLithBarritaBitmap.isRecycled()) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            neoLithBarritaBitmap = BitmapFactory.decodeResource(
+                    getResources(), R.drawable.neolith_barrita, options);
+            if (neoLithBarritaBitmap == null) {
+                throw new IllegalStateException("Could not decode NeoLith bar frame image.");
+            }
+        }
+        if (neoLithBarritaVerticalBitmap == null || neoLithBarritaVerticalBitmap.isRecycled()) {
+            android.graphics.Matrix rotation = new android.graphics.Matrix();
+            rotation.setRotate(90f);
+            neoLithBarritaVerticalBitmap = Bitmap.createBitmap(
+                    neoLithBarritaBitmap, 0, 0,
+                    neoLithBarritaBitmap.getWidth(), neoLithBarritaBitmap.getHeight(),
+                    rotation, false);
+        }
+    }
+
     private LinearLayout createNeoWindow(String title) {
         return createNeoWindow(title, false);
     }
 
     private LinearLayout createNeoWindow(String title, boolean transparentFill) {
+        ensureNeoLithBarritaBitmaps();
         final int borderPx = dp(NeoLithWindowDrawable.BORDER_DP);
         final int titleHeightPx = dp(NeoLithWindowDrawable.TITLE_BAR_DP);
 
@@ -1022,7 +1060,9 @@ public final class MainActivity extends Activity {
         window.setBackground(new NeoLithWindowDrawable(
                 getResources().getDisplayMetrics().density,
                 transparentFill ? Color.TRANSPARENT : 0xb8050a28,
-                !transparentFill));
+                !transparentFill,
+                neoLithBarritaBitmap,
+                neoLithBarritaVerticalBitmap));
         window.setClipToPadding(false);
         window.setClipChildren(false);
 
