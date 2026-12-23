@@ -12,7 +12,6 @@ import android.graphics.Color;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -33,6 +32,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
 import android.util.Log;
 import android.util.LruCache;
 import android.widget.Button;
@@ -90,6 +90,9 @@ public final class MainActivity extends Activity {
     private static final String PREF_UI_SKIN = "ui_skin";
     private static final String PREF_THEME_MODE = "theme_mode";
     private static final int MAX_NEOLITH_LOG_LINES = 120;
+    /** Highlight yellow measured on the NeoRAGEx PC interface. */
+    private static final int NEO_YELLOW = Color.rgb(241, 250, 21);
+    private static final int NEO_DISABLED = Color.rgb(112, 113, 128);
     private static final int MAX_PREVIEW_ARCHIVE_FILES = 10000;
     private static final int MAX_PREVIEW_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final long MAX_PREVIEW_CACHE_BYTES = 256L * 1024L * 1024L;
@@ -123,6 +126,12 @@ public final class MainActivity extends Activity {
     private View neoIntroOverlay;
     private ValueAnimator neoIntroAnimator;
     private NeoRagexPager neoPager;
+    private NeoLithSounds neoSounds;
+    private final NeoLithMenu neoMenu = new NeoLithMenu();
+    private TextView neoMenuTitle;
+    private LinearLayout neoMenuItems;
+    private int neoIntroRetries;
+    private String neoCatalogAnnounced = "";
     private GameCatalogEntry neoSelectedGame;
     private long neoPreviewRequestId;
     private final LruCache<String, Bitmap> neoPreviewCache =
@@ -678,6 +687,8 @@ public final class MainActivity extends Activity {
         setContentView(neoRoot);
         neoRoot.setFitsSystemWindows(false);
         neoRoot.post(this::applySystemBarColors);
+        neoSounds = new NeoLithSounds(this);
+        renderNeoMenu();
         startNeoLogCapture();
         prepareNeoPreviewCacheAsync(getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI));
         loadNeoRagexBackground();
@@ -755,10 +766,27 @@ public final class MainActivity extends Activity {
         return page;
     }
 
+    /**
+     * Start-up animation, a copy of what NeoRAGEx PC does (see {@link NeoLithIntro}):
+     * each window traces its own frame from the lower-left corner, along the
+     * bottom, up the right side, back along the top and down the left side; the
+     * title shows once the top edge is drawn and the contents appear a moment
+     * after the frames close. Tapping the screen skips it.
+     */
     private void playNeoRagexStartupIntro() {
         if (neoRoot == null || neoGamesPage == null
                 || neoGameListWindow == null || neoPreviewWindow == null) {
             if (neoGamesPage != null) neoGamesPage.setAlpha(1f);
+            return;
+        }
+        // The frames are traced over the real windows, so wait until both have
+        // been measured. If layout never settles, just show the interface.
+        if (neoGameListWindow.getWidth() <= 0 || neoPreviewWindow.getWidth() <= 0) {
+            if (++neoIntroRetries > 30) {
+                neoGamesPage.setAlpha(1f);
+                return;
+            }
+            neoRoot.postDelayed(this::playNeoRagexStartupIntro, 16L);
             return;
         }
 
@@ -768,32 +796,35 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         if (neoFooter != null) neoFooter.bringToFront();
+        neoGamesPage.setAlpha(0f);
+        overlay.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                neoRoot.post(() -> {
+                    if (neoIntroAnimator != null) neoIntroAnimator.end();
+                });
+            }
+            return true;
+        });
 
         neoIntroAnimator = ValueAnimator.ofFloat(0f, 1f);
-        neoIntroAnimator.setDuration(880L);
+        neoIntroAnimator.setInterpolator(new LinearInterpolator());
+        neoIntroAnimator.setDuration(NeoLithIntro.totalMs());
         neoIntroAnimator.addUpdateListener(animation -> {
-            overlay.setProgress((Float) animation.getAnimatedValue());
+            long elapsed = Math.round(animation.getAnimatedFraction() * NeoLithIntro.totalMs());
+            overlay.setElapsed(elapsed);
+            if (neoGamesPage != null) {
+                neoGamesPage.setAlpha(NeoLithIntro.contentAlpha(elapsed));
+            }
         });
         neoIntroAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (isFinishing() || isDestroyed() || neoGamesPage == null) {
-                    removeNeoIntroOverlay();
-                    return;
-                }
-                // The border has closed. Fade in only the GAMES page contents.
-                neoGamesPage.animate().alpha(1f).setDuration(210L).start();
-                if (neoIntroOverlay != null) {
-                    neoIntroOverlay.animate().alpha(0f).setDuration(210L)
-                            .withEndAction(MainActivity.this::removeNeoIntroOverlay)
-                            .start();
-                }
+                removeNeoIntroOverlay();
             }
 
             @Override
             public void onAnimationCancel(Animator animation) {
                 removeNeoIntroOverlay();
-                if (neoGamesPage != null) neoGamesPage.setAlpha(1f);
             }
         });
         neoIntroAnimator.start();
@@ -809,81 +840,67 @@ public final class MainActivity extends Activity {
     }
 
     private final class NeoRagexIntroOverlay extends View {
-        private float progress;
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path fullPath = new Path();
-        private final Path visiblePath = new Path();
-        private final int[] rootLocation = new int[2];
-        private final int[] windowLocation = new int[2];
+        private long elapsedMs;
+        private final Paint borderPaint = new Paint();
+        private final float[] segments = new float[16];
+        private final int[] overlayLocation = new int[2];
+        private final int[] viewLocation = new int[2];
 
         NeoRagexIntroOverlay(android.content.Context context) {
             super(context);
             setWillNotDraw(false);
-            setClickable(false);
+            setClickable(true);
             setFocusable(false);
-
-            fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(0xe8050b2a);
-
-            glowPaint.setStyle(Paint.Style.STROKE);
-            glowPaint.setStrokeCap(Paint.Cap.SQUARE);
-            glowPaint.setStrokeJoin(Paint.Join.MITER);
-            glowPaint.setStrokeWidth(dp(8));
-            glowPaint.setColor(0x66304cff);
 
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeCap(Paint.Cap.SQUARE);
-            borderPaint.setStrokeJoin(Paint.Join.MITER);
-            borderPaint.setStrokeWidth(dp(6));
-            borderPaint.setColor(Color.rgb(20, 63, 255));
+            borderPaint.setStrokeWidth(dp(NeoLithWindowDrawable.BORDER_DP));
+            borderPaint.setColor(NeoLithWindowDrawable.BORDER_COLOR);
         }
 
-        void setProgress(float value) {
-            progress = Math.max(0f, Math.min(1f, value));
+        void setElapsed(long milliseconds) {
+            elapsedMs = milliseconds;
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            drawWindowFrame(canvas, neoGameListWindow);
-            drawWindowFrame(canvas, neoPreviewWindow);
+            getLocationInWindow(overlayLocation);
+            drawWindow(canvas, neoGameListWindow);
+            drawWindow(canvas, neoPreviewWindow);
         }
 
-        private void drawWindowFrame(Canvas canvas, View window) {
+        private void drawWindow(Canvas canvas, LinearLayout window) {
             if (window == null || window.getWidth() <= 0 || window.getHeight() <= 0) return;
 
-            neoRoot.getLocationOnScreen(rootLocation);
-            window.getLocationOnScreen(windowLocation);
-            float left = windowLocation[0] - rootLocation[0] + dp(2);
-            float top = windowLocation[1] - rootLocation[1] + dp(2);
-            float right = left + window.getWidth() - dp(4);
-            float bottom = top + window.getHeight() - dp(4);
-            if (right <= left || bottom <= top) return;
+            // Same line the real window draws: a stroke centred half its
+            // thickness inside the window bounds.
+            float half = dp(NeoLithWindowDrawable.BORDER_DP) / 2f;
+            window.getLocationInWindow(viewLocation);
+            float left = viewLocation[0] - overlayLocation[0] + half;
+            float top = viewLocation[1] - overlayLocation[1] + half;
+            float right = left + window.getWidth() - 2f * half;
+            float bottom = top + window.getHeight() - 2f * half;
 
-            RectF rect = new RectF(left, top, right, bottom);
-            int fillAlpha = Math.round(215f * Math.min(1f, progress * 1.35f));
-            fillPaint.setColor(Color.argb(fillAlpha, 4, 9, 34));
-            canvas.drawRect(rect, fillPaint);
+            float progress = NeoLithIntro.borderProgress(elapsedMs);
+            int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
+            for (int i = 0; i < count; i++) {
+                canvas.drawLine(segments[i * 4], segments[i * 4 + 1],
+                        segments[i * 4 + 2], segments[i * 4 + 3], borderPaint);
+            }
 
-            // Trace starts at the lower-left corner, climbs the left edge,
-            // closes across the top, descends the right edge and finishes
-            // along the bottom edge back at its starting point.
-            fullPath.reset();
-            fullPath.moveTo(left, bottom);
-            fullPath.lineTo(left, top);
-            fullPath.lineTo(right, top);
-            fullPath.lineTo(right, bottom);
-            fullPath.lineTo(left, bottom);
-
-            PathMeasure measure = new PathMeasure(fullPath, false);
-            visiblePath.reset();
-            measure.getSegment(0f, measure.getLength() * progress,
-                    visiblePath, true);
-            canvas.drawPath(visiblePath, glowPaint);
-            canvas.drawPath(visiblePath, borderPaint);
+            // The title shows as soon as the top edge has been drawn.
+            if (window.getChildCount() > 0
+                    && NeoLithIntro.titleVisible(right - left, bottom - top, progress)) {
+                View heading = window.getChildAt(0);
+                heading.getLocationInWindow(viewLocation);
+                canvas.save();
+                canvas.translate(viewLocation[0] - overlayLocation[0],
+                        viewLocation[1] - overlayLocation[1]);
+                heading.draw(canvas);
+                canvas.restore();
+            }
         }
     }
 
@@ -892,43 +909,22 @@ public final class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(14), 0, dp(14), dp(28));
 
-        // OPTIONS starts directly at its settings window, with no app header.
+        // OPTIONS starts directly at its menu, with no app header. The menu is
+        // laid out like NeoRAGEx PC: plain centred text that turns yellow while
+        // pressed, sub-menus with their own title and a BACK TO MAIN entry.
         LinearLayout optionsWindow = createNeoWindow("OPTIONS");
-        LinearLayout options = new LinearLayout(this);
-        options.setOrientation(LinearLayout.VERTICAL);
-        addNeoOption(options, "CONTROLS", this::showNeoControlsInfo);
-        addNeoOption(options, "DIRECTORIES", this::openRomFolderPicker);
-        addNeoOption(options, "MACHINE SETTINGS", this::showNeoMachineSettings);
-        addNeoOption(options, "REPLAY & TAS", this::showReplayWindow);
-        addNeoOption(options, "THEME FILES", this::showNeoRagexConfigDialog);
-        addNeoOption(options, "CHANGE THEME", this::showMainThemePicker);
-        LinearLayout quickToggles = new LinearLayout(this);
-        quickToggles.setOrientation(LinearLayout.HORIZONTAL);
-        CheckBox neoRewind = new CheckBox(this);
-        neoRewind.setText(NeoRageFontAtlas.styledText("REWIND"));
-        neoRewind.setTextColor(primaryText);
-        neoRewind.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
-        neoRewind.setTextSize(11);
-        neoRewind.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true));
-        neoRewind.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE).edit()
-                        .putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked).apply());
-        CheckBox neoTas = new CheckBox(this);
-        neoTas.setText(NeoRageFontAtlas.styledText("TAS"));
-        neoTas.setTextColor(primaryText);
-        neoTas.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 100, 255)));
-        neoTas.setTextSize(11);
-        neoTas.setChecked(getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true));
-        neoTas.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE).edit()
-                        .putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked).apply());
-        quickToggles.addView(neoRewind, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        quickToggles.addView(neoTas, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        options.addView(quickToggles, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
-        optionsWindow.addView(options, new LinearLayout.LayoutParams(
+        LinearLayout menuBox = new LinearLayout(this);
+        menuBox.setOrientation(LinearLayout.VERTICAL);
+        neoMenuTitle = neoLabel("", 14, false);
+        neoMenuTitle.setGravity(Gravity.CENTER);
+        menuBox.addView(neoMenuTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        neoMenuItems = new LinearLayout(this);
+        neoMenuItems.setOrientation(LinearLayout.VERTICAL);
+        neoMenuItems.setGravity(Gravity.CENTER);
+        menuBox.addView(neoMenuItems, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        optionsWindow.addView(menuBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.48f);
@@ -939,11 +935,20 @@ public final class MainActivity extends Activity {
         LinearLayout actionRow = new LinearLayout(this);
         actionRow.setOrientation(LinearLayout.HORIZONTAL);
         Button launch = neoButton("LAUNCH", true);
-        launch.setOnClickListener(view -> launchSelectedNeoGame());
+        launch.setOnClickListener(view -> {
+            playNeoSound(NeoLithSynth.Kind.CLICK);
+            launchSelectedNeoGame();
+        });
         Button importButton = neoButton("IMPORT", false);
-        importButton.setOnClickListener(view -> openReplayPicker());
+        importButton.setOnClickListener(view -> {
+            playNeoSound(NeoLithSynth.Kind.CLICK);
+            openReplayPicker();
+        });
         Button exit = neoButton("EXIT", false);
-        exit.setOnClickListener(view -> finish());
+        exit.setOnClickListener(view -> {
+            playNeoSound(NeoLithSynth.Kind.CLICK);
+            finish();
+        });
         addWeightedNeoButton(actionRow, launch, 0, dp(4));
         addWeightedNeoButton(actionRow, importButton, dp(4), dp(4));
         addWeightedNeoButton(actionRow, exit, dp(4), 0);
@@ -979,11 +984,10 @@ public final class MainActivity extends Activity {
         LinearLayout window = new LinearLayout(this);
         window.setOrientation(LinearLayout.VERTICAL);
         window.setPadding(dp(7), dp(5), dp(7), dp(6));
-        GradientDrawable frame = new GradientDrawable();
-        frame.setColor(transparentFill ? Color.TRANSPARENT : 0xb8050a28);
-        frame.setCornerRadius(dp(3));
-        frame.setStroke(dp(6), Color.rgb(8, 45, 255));
-        window.setBackground(frame);
+        window.setBackground(new NeoLithWindowDrawable(
+                getResources().getDisplayMetrics().density,
+                transparentFill ? Color.TRANSPARENT : 0xb8050a28,
+                !transparentFill));
 
         TextView heading = neoLabel(title, 12, true);
         heading.setPadding(dp(5), dp(1), dp(5), dp(5));
@@ -1002,30 +1006,125 @@ public final class MainActivity extends Activity {
         return label;
     }
 
+    /** LAUNCH / IMPORT / EXIT. NeoRAGEx PC draws all three the same way. */
     private Button neoButton(String text, boolean highlighted) {
         Button button = new Button(this);
         button.setText(NeoRageFontAtlas.styledText(text));
         button.setAllCaps(false);
-        button.setTextColor(highlighted ? Color.WHITE : primaryText);
+        button.setTextColor(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_pressed}, {}},
+                new int[]{NEO_YELLOW, Color.WHITE}));
         button.setTextSize(13);
         button.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(5), 0, dp(5), 0);
-        button.setBackground(roundedBackground(
-                highlighted ? Color.rgb(7, 35, 190) : 0xe3050d2e,
-                Color.rgb(8, 48, 255), 2, 2));
+        button.setStateListAnimator(null);
+        button.setBackground(new NeoLithButtonDrawable(
+                getResources().getDisplayMetrics().density));
         return button;
     }
 
-    private void addNeoOption(LinearLayout parent, String title, Runnable action) {
-        Button option = neoButton(title, false);
-        option.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        option.setTextSize(14);
-        option.setPadding(dp(10), 0, dp(5), 0);
-        option.setOnClickListener(view -> action.run());
-        parent.addView(option, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    private void playNeoSound(NeoLithSynth.Kind kind) {
+        if (neoSounds != null) neoSounds.play(kind);
+    }
+
+    private NeoLithMenu.State neoMenuState() {
+        NeoLithMenu.State state = new NeoLithMenu.State();
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        state.rewind = preferences.getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
+        state.tas = preferences.getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
+        if (neoSounds != null) {
+            state.sounds = neoSounds.isEnabled();
+            state.volumePercent = neoSounds.volumePercent();
+        }
+        return state;
+    }
+
+    /** Fills the OPTIONS window with the current page of the menu. */
+    private void renderNeoMenu() {
+        if (neoMenuItems == null || neoMenuTitle == null) return;
+        NeoLithMenu.Page page = neoMenu.page(neoMenuState());
+        neoMenuTitle.setText(NeoRageFontAtlas.styledText(page.title == null ? "" : page.title));
+        neoMenuItems.removeAllViews();
+        for (NeoLithMenu.Entry entry : page.entries) {
+            TextView item = neoLabel(entry.label, 14, false);
+            item.setGravity(Gravity.CENTER);
+            item.setSingleLine(true);
+            item.setTextColor(new android.content.res.ColorStateList(
+                    new int[][]{{-android.R.attr.state_enabled},
+                            {android.R.attr.state_pressed}, {}},
+                    new int[]{NEO_DISABLED, NEO_YELLOW, primaryText}));
+            item.setEnabled(entry.enabled);
+            item.setClickable(entry.enabled);
+            item.setOnClickListener(view -> onNeoMenuEntry(entry));
+            neoMenuItems.addView(item, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        }
+    }
+
+    private void onNeoMenuEntry(NeoLithMenu.Entry entry) {
+        playNeoSound(NeoLithSynth.Kind.CLICK);
+        if (neoMenu.open(entry.id)) {
+            renderNeoMenu();
+            return;
+        }
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        switch (entry.id) {
+            case NeoLithMenu.BACK:
+                neoMenu.back();
+                renderNeoMenu();
+                break;
+            case NeoLithMenu.DIRECTORIES:
+                openRomFolderPicker();
+                break;
+            case NeoLithMenu.MACHINE:
+                showNeoMachineSettings();
+                break;
+            case NeoLithMenu.REPLAY:
+                showReplayWindow();
+                break;
+            case NeoLithMenu.TOUCH_CONTROLS:
+                showNeoControlsInfo();
+                break;
+            case NeoLithMenu.REWIND:
+                preferences.edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED,
+                        !preferences.getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true)).apply();
+                renderNeoMenu();
+                break;
+            case NeoLithMenu.TAS:
+                preferences.edit().putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED,
+                        !preferences.getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true))
+                        .apply();
+                renderNeoMenu();
+                break;
+            case NeoLithMenu.SOUNDS:
+                if (neoSounds != null) {
+                    neoSounds.setEnabled(!neoSounds.isEnabled());
+                    // Switching them back on is confirmed with a click.
+                    playNeoSound(NeoLithSynth.Kind.CLICK);
+                }
+                renderNeoMenu();
+                break;
+            case NeoLithMenu.SOUND_VOLUME:
+                if (neoSounds != null) {
+                    neoSounds.setVolumePercent(
+                            NeoLithMenu.nextVolume(neoSounds.volumePercent()));
+                    playNeoSound(NeoLithSynth.Kind.CLICK);
+                }
+                renderNeoMenu();
+                break;
+            case NeoLithMenu.THEME_FILES:
+                showNeoRagexConfigDialog();
+                break;
+            case NeoLithMenu.CHANGE_THEME:
+                showMainThemePicker();
+                break;
+            default:
+                break;
+        }
     }
 
     private void addWeightedNeoButton(LinearLayout parent, Button button,
@@ -1157,7 +1256,13 @@ public final class MainActivity extends Activity {
                 || neoEventsScroll.getScrollY() + neoEventsScroll.getHeight()
                 >= neoEventsScroll.getChildAt(0).getHeight() - dp(24);
 
-        neoLogMessages.add(message);
+        // Logcat lines start with "12-22 21:56:30.270 I/Geolith (14933): ".
+        // NeoRAGEx PC lists only the message, which also fits a narrow screen.
+        String text = message.replaceFirst(
+                "^\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d+\\s+[A-Z]/[^:]*:\\s*", "");
+        if (text.trim().isEmpty()) return;
+
+        neoLogMessages.add(text);
         if (neoLogMessages.size() > MAX_NEOLITH_LOG_LINES) {
             neoLogMessages.remove(0);
             if (neoEventsList != null && neoEventsList.getChildCount() > 0) {
@@ -1166,7 +1271,7 @@ public final class MainActivity extends Activity {
         }
 
         if (neoEventsList == null) return;
-        TextView line = neoLabel(message, 9, false);
+        TextView line = neoLabel(text, 9, false);
         line.setPadding(dp(3), dp(2), dp(3), dp(2));
         neoEventsList.addView(line);
 
@@ -1673,8 +1778,10 @@ public final class MainActivity extends Activity {
                     if (downParent != null) downParent.requestDisallowInterceptTouchEvent(true);
                     calculateThumb();
                     if (y < trackTop()) {
+                        playNeoSound(NeoLithSynth.Kind.TICK);
                         scrollView.smoothScrollBy(0, -dp(34));
                     } else if (y > trackBottom()) {
+                        playNeoSound(NeoLithSynth.Kind.TICK);
                         scrollView.smoothScrollBy(0, dp(34));
                     } else if (y >= thumbTop && y <= thumbTop + thumbHeight) {
                         dragging = true;
@@ -2806,6 +2913,10 @@ public final class MainActivity extends Activity {
     }
 
     private void renderNeoRagexCatalog() {
+        renderNeoRagexCatalog(true);
+    }
+
+    private void renderNeoRagexCatalog(boolean announce) {
         if (romList == null) return;
         romList.removeAllViews();
         if (gameCatalog.isEmpty()) {
@@ -2833,16 +2944,22 @@ public final class MainActivity extends Activity {
             neoGameListHeading.setText(NeoRageFontAtlas.styledText(heading));
         }
 
+        int availableCount = 0;
         for (GameCatalogEntry game : gameCatalog) {
             RomEntry source = findRomEntryByName(game.setId + ".zip");
             File converted = getConvertedFile(game);
             boolean available = converted.isFile() || source != null;
+            if (available) availableCount++;
             addNeoRagexGameRow(game, source, converted, available);
         }
         if (libraryStatus != null) {
             libraryStatus.setText(gameCatalog.size() + " supported Neo Geo ROM sets");
         }
-        if (neoEventsList != null) {
+        // The list is rebuilt on every selection and on resume; only report it
+        // in EVENTS when something actually changed.
+        String signature = gameCatalog.size() + "/" + availableCount;
+        if (announce && neoEventsList != null && !signature.equals(neoCatalogAnnounced)) {
+            neoCatalogAnnounced = signature;
             addNeoEvent("Game catalog ready: " + gameCatalog.size() + " sets");
         }
     }
@@ -2871,13 +2988,14 @@ public final class MainActivity extends Activity {
         row.setSingleLine(true);
         row.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.setPadding(dp(7), dp(2), dp(5), dp(2));
-        row.setBackgroundColor(selected ? Color.rgb(226, 222, 0) : Color.TRANSPARENT);
+        row.setBackgroundColor(selected ? NEO_YELLOW : Color.TRANSPARENT);
         row.setTextColor(selected ? Color.rgb(5, 8, 25)
                 : (available ? primaryText : Color.rgb(162, 161, 168)));
         row.setAlpha(converting ? 0.65f : 1f);
         row.setMinHeight(dp(34));
         row.setOnClickListener(view -> {
             if (selected) {
+                playNeoSound(NeoLithSynth.Kind.CLICK);
                 if (converting) {
                     Toast.makeText(this, "This game is already being converted.",
                             Toast.LENGTH_SHORT).show();
@@ -2897,9 +3015,10 @@ public final class MainActivity extends Activity {
                 return;
             }
 
+            playNeoSound(NeoLithSynth.Kind.TICK);
             neoSelectedGame = game;
             loadNeoPreview(game);
-            renderNeoRagexCatalog();
+            renderNeoRagexCatalog(false);
             addNeoEvent("Selected " + game.title);
         });
         row.setOnLongClickListener(view -> {
@@ -2909,12 +3028,9 @@ public final class MainActivity extends Activity {
             }
             return false;
         });
+        // NeoRAGEx PC has no separator lines between rows.
         romList.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
-        View divider = new View(this);
-        divider.setBackgroundColor(0x553c55a7);
-        romList.addView(divider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
     }
 
     private File getConvertedFile(GameCatalogEntry game) {
@@ -3397,6 +3513,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopNeoLogCapture();
+        if (neoSounds != null) {
+            neoSounds.release();
+            neoSounds = null;
+        }
         neoPreviewCache.evictAll();
         if (neoIntroAnimator != null) {
             neoIntroAnimator.cancel();

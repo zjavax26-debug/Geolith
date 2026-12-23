@@ -1,0 +1,107 @@
+package com.geolith.app;
+
+/**
+ * Timing and geometry of the NeoLith start-up animation, measured frame by
+ * frame from a screen recording of the NeoRAGEx PC interface.
+ *
+ * <p>What the PC interface does when it starts:
+ * <ol>
+ *   <li>Every window draws its blue border as <b>one continuous line</b>, all
+ *       windows at the same time and with the same duration (about 2.7 s,
+ *       constant speed).</li>
+ *   <li>The line starts in the <b>lower-left corner</b>, runs right along the
+ *       <b>bottom</b> edge, climbs the <b>right</b> edge, comes back leftwards
+ *       along the <b>top</b> edge and goes down the <b>left</b> edge until it
+ *       closes where it started.</li>
+ *   <li>A window's title ("GAMELIST", "PREVIEW"...) appears as soon as its top
+ *       edge has been drawn.</li>
+ *   <li>About 0.6 s after the borders close, the dark panels, the list, the
+ *       menu, the buttons and the event text appear all at once.</li>
+ * </ol>
+ *
+ * <p>No Android dependencies: all the maths lives here so it can be unit tested.
+ */
+public final class NeoLithIntro {
+    /** Time the border line takes to go once around a window. */
+    public static final long BORDER_MS = 2700L;
+    /** Pause between the borders closing and the contents appearing. */
+    public static final long CONTENT_DELAY_MS = 580L;
+    /** Short cross-fade so the contents do not pop on a phone screen. */
+    public static final long CONTENT_FADE_MS = 120L;
+
+    private NeoLithIntro() {
+    }
+
+    public static long totalMs() {
+        return BORDER_MS + CONTENT_DELAY_MS + CONTENT_FADE_MS;
+    }
+
+    /** Fraction (0..1) of the border line already drawn after {@code elapsedMs}. */
+    public static float borderProgress(long elapsedMs) {
+        if (elapsedMs <= 0L) return 0f;
+        if (elapsedMs >= BORDER_MS) return 1f;
+        return elapsedMs / (float) BORDER_MS;
+    }
+
+    /** 0 while the windows are still empty, 1 once the contents are fully shown. */
+    public static float contentAlpha(long elapsedMs) {
+        long start = BORDER_MS + CONTENT_DELAY_MS;
+        if (elapsedMs <= start) return 0f;
+        if (elapsedMs >= start + CONTENT_FADE_MS) return 1f;
+        return (elapsedMs - start) / (float) CONTENT_FADE_MS;
+    }
+
+    /**
+     * Segments of the border visible at {@code progress}, in drawing order.
+     * Each segment is four floats (x1, y1, x2, y2) written to {@code out}, which
+     * must have room for 16 values. The rectangle is the centre line of the
+     * stroke. Returns the number of segments (0..4).
+     */
+    public static int segments(float left, float top, float right, float bottom,
+                               float progress, float[] out) {
+        float width = right - left;
+        float height = bottom - top;
+        if (width <= 0f || height <= 0f || progress <= 0f) return 0;
+
+        float perimeter = 2f * (width + height);
+        float remaining = Math.min(1f, progress) * perimeter;
+
+        // Order: bottom (left to right), right (up), top (right to left), left (down).
+        float[][] edges = {
+                {left, bottom, right, bottom},
+                {right, bottom, right, top},
+                {right, top, left, top},
+                {left, top, left, bottom},
+        };
+        float[] lengths = {width, height, width, height};
+
+        int count = 0;
+        for (int i = 0; i < 4 && remaining > 0f; i++) {
+            float used = Math.min(remaining, lengths[i]);
+            float fraction = used / lengths[i];
+            float x1 = edges[i][0];
+            float y1 = edges[i][1];
+            out[count * 4] = x1;
+            out[count * 4 + 1] = y1;
+            out[count * 4 + 2] = x1 + (edges[i][2] - x1) * fraction;
+            out[count * 4 + 3] = y1 + (edges[i][3] - y1) * fraction;
+            count++;
+            remaining -= used;
+        }
+        return count;
+    }
+
+    /**
+     * Border progress at which the top edge is complete, i.e. when the PC
+     * interface shows the window title.
+     */
+    public static float titleProgress(float width, float height) {
+        float perimeter = 2f * (width + height);
+        if (perimeter <= 0f) return 0f;
+        return (width + height + width) / perimeter;
+    }
+
+    public static boolean titleVisible(float width, float height, float progress) {
+        return progress >= titleProgress(width, height);
+    }
+}
