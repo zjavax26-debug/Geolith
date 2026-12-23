@@ -138,6 +138,21 @@ public class NeoLithIntroTest {
     }
 
     @Test
+    public void exactCornerBoundariesRevealTheNextMiterInTheSameFrame() {
+        float[] out = new float[16];
+        float[] fractions = {100f / 300f, 150f / 300f, 250f / 300f};
+        int[] expectedCounts = {2, 3, 4};
+        for (int n = 0; n < fractions.length; n++) {
+            int count = NeoLithIntro.segments(10f, 20f, 110f, 70f,
+                    fractions[n], out);
+            assertEquals(expectedCounts[n], count);
+            int start = (count - 1) * 4;
+            assertEquals(out[start], out[start + 2], 0f);
+            assertEquals(out[start + 1], out[start + 3], 0f);
+        }
+    }
+
+    @Test
     public void animatedRevealTracksTheFrontAfterTheStartingMitre() {
         float[] clip = new float[4];
         NeoLithIntro.edgeRevealBounds(0, 55f, 61f,

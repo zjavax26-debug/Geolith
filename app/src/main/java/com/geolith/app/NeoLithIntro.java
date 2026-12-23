@@ -106,6 +106,19 @@ public final class NeoLithIntro {
             out[count * 4 + 3] = y1 + (edges[i][3] - y1) * fraction;
             count++;
             remaining -= used;
+
+            // When progress lands exactly on a corner, include a zero-length
+            // next edge. Its reveal mask paints the next side's starting
+            // mitre triangle in this same frame, eliminating a one-frame notch.
+            if (remaining <= 0f && used >= lengths[i] && i < 3 && count < 4) {
+                int next = i + 1;
+                out[count * 4] = edges[next][0];
+                out[count * 4 + 1] = edges[next][1];
+                out[count * 4 + 2] = edges[next][0];
+                out[count * 4 + 3] = edges[next][1];
+                count++;
+                break;
+            }
         }
         return count;
     }
