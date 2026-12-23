@@ -903,9 +903,20 @@ public final class MainActivity extends Activity {
             float progress = NeoLithIntro.borderProgress(elapsedMs, neoIntroBorderMs);
             int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
             for (int i = 0; i < count; i++) {
-                canvas.drawLine(segments[i * 4], segments[i * 4 + 1],
-                        segments[i * 4 + 2], segments[i * 4 + 3], borderPaint);
+                float x1 = segments[i * 4];
+                float y1 = segments[i * 4 + 1];
+                float x2 = segments[i * 4 + 2];
+                float y2 = segments[i * 4 + 3];
+                if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) {
+                    borderPaint.setShader(NeoLithWindowDrawable.horizontalBorderShader(
+                            left - half, right + half, top));
+                } else {
+                    borderPaint.setShader(NeoLithWindowDrawable.verticalBorderShader(
+                            top - half, bottom + half, left));
+                }
+                canvas.drawLine(x1, y1, x2, y2, borderPaint);
             }
+            borderPaint.setShader(null);
 
             // The title shows as soon as the top edge has been drawn.
             if (window.getChildCount() > 0
@@ -998,18 +1009,35 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout createNeoWindow(String title, boolean transparentFill) {
+        final int borderPx = dp(NeoLithWindowDrawable.BORDER_DP);
+        final int titleHeightPx = dp(NeoLithWindowDrawable.TITLE_BAR_DP);
+
         LinearLayout window = new LinearLayout(this);
         window.setOrientation(LinearLayout.VERTICAL);
-        window.setPadding(dp(7), dp(5), dp(7), dp(6));
+
+        // Reserve the inside edge of the frame for the content. The heading is
+        // pulled upward so that it sits on top of the frame instead of below it.
+        window.setPadding(borderPx + dp(4), borderPx,
+                borderPx + dp(4), borderPx + dp(4));
         window.setBackground(new NeoLithWindowDrawable(
                 getResources().getDisplayMetrics().density,
                 transparentFill ? Color.TRANSPARENT : 0xb8050a28,
                 !transparentFill));
+        window.setClipToPadding(false);
+        window.setClipChildren(false);
 
         TextView heading = neoLabel(title, 12, true);
-        heading.setPadding(dp(5), dp(1), dp(5), dp(5));
-        window.addView(heading, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        heading.setIncludeFontPadding(false);
+        heading.setPadding(0, 0, 0, 0);
+
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, titleHeightPx);
+        headingParams.topMargin = -borderPx;
+        headingParams.bottomMargin = borderPx - titleHeightPx;
+        // Move the label back over the left part of the frame.
+        headingParams.leftMargin = -borderPx + dp(8);
+        window.addView(heading, headingParams);
         return window;
     }
 
