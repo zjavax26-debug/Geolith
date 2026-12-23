@@ -123,4 +123,67 @@ public final class NeoLithIntro {
     public static boolean titleVisible(float width, float height, float progress) {
         return progress >= titleProgress(width, height);
     }
+
+    /**
+     * Calculates the reveal rectangle for one animated frame edge.
+     * At the beginning of a side, this includes its complete starting mitre
+     * triangle; at the end, it includes the terminal triangle. The final
+     * drawing pass still clips this rectangle to the edge's mitre polygon,
+     * so adjoining bars share one diagonal and never paint over each other.
+     *
+     * Edge order: 0 bottom, 1 right, 2 top, 3 left.
+     * Writes [left, top, right, bottom] into {@code out}.
+     */
+    public static void edgeRevealBounds(int edge,
+                                        float segmentEndX, float segmentEndY,
+                                        float frameLeft, float frameTop,
+                                        float frameRight, float frameBottom,
+                                        float border, float[] out) {
+        if (out == null || out.length < 4) {
+            throw new IllegalArgumentException("edge reveal output needs four floats");
+        }
+        float half = border * 0.5f;
+        float epsilon = Math.max(0.01f, border * 0.001f);
+
+        switch (edge) {
+            case 0: { // Bottom: left -> right
+                boolean complete = segmentEndX >= frameRight - half - epsilon;
+                out[0] = frameLeft;
+                out[1] = frameBottom - border;
+                out[2] = complete ? frameRight
+                        : Math.max(segmentEndX, frameLeft + border);
+                out[3] = frameBottom;
+                break;
+            }
+            case 1: { // Right: bottom -> top
+                boolean complete = segmentEndY <= frameTop + half + epsilon;
+                out[0] = frameRight - border;
+                out[1] = complete ? frameTop
+                        : Math.min(segmentEndY, frameBottom - border);
+                out[2] = frameRight;
+                out[3] = frameBottom;
+                break;
+            }
+            case 2: { // Top: right -> left
+                boolean complete = segmentEndX <= frameLeft + half + epsilon;
+                out[0] = complete ? frameLeft
+                        : Math.min(segmentEndX, frameRight - border);
+                out[1] = frameTop;
+                out[2] = frameRight;
+                out[3] = frameTop + border;
+                break;
+            }
+            case 3: { // Left: top -> bottom
+                boolean complete = segmentEndY >= frameBottom - half - epsilon;
+                out[0] = frameLeft;
+                out[1] = frameTop;
+                out[2] = frameLeft + border;
+                out[3] = complete ? frameBottom
+                        : Math.max(segmentEndY, frameTop + border);
+                break;
+            }
+            default:
+                throw new IllegalArgumentException("unknown frame edge: " + edge);
+        }
+    }
 }

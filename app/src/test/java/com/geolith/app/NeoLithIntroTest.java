@@ -93,6 +93,72 @@ public class NeoLithIntroTest {
     }
 
     @Test
+    public void animatedRevealIncludesFullStartingAndEndingMitres() {
+        float left = 10f, top = 20f, right = 110f, bottom = 70f;
+        float border = 18f, half = border / 2f;
+        float[] clip = new float[4];
+
+        NeoLithIntro.edgeRevealBounds(0, left + half + 1f, bottom - half,
+                left, top, right, bottom, border, clip);
+        assertEquals(left, clip[0], 0f);
+        assertEquals(bottom - border, clip[1], 0f);
+        assertEquals(left + border, clip[2], 0f);
+        assertEquals(bottom, clip[3], 0f);
+
+        NeoLithIntro.edgeRevealBounds(0, right - half, bottom - half,
+                left, top, right, bottom, border, clip);
+        assertEquals(right, clip[2], 0f);
+
+        NeoLithIntro.edgeRevealBounds(1, right - half, bottom - half - 1f,
+                left, top, right, bottom, border, clip);
+        assertEquals(bottom - border, clip[1], 0f);
+        assertEquals(bottom, clip[3], 0f);
+
+        NeoLithIntro.edgeRevealBounds(1, right - half, top + half,
+                left, top, right, bottom, border, clip);
+        assertEquals(top, clip[1], 0f);
+
+        NeoLithIntro.edgeRevealBounds(2, right - half - 1f, top + half,
+                left, top, right, bottom, border, clip);
+        assertEquals(right - border, clip[0], 0f);
+        assertEquals(right, clip[2], 0f);
+
+        NeoLithIntro.edgeRevealBounds(2, left + half, top + half,
+                left, top, right, bottom, border, clip);
+        assertEquals(left, clip[0], 0f);
+
+        NeoLithIntro.edgeRevealBounds(3, left + half, top + half + 1f,
+                left, top, right, bottom, border, clip);
+        assertEquals(top, clip[1], 0f);
+        assertEquals(top + border, clip[3], 0f);
+
+        NeoLithIntro.edgeRevealBounds(3, left + half, bottom - half,
+                left, top, right, bottom, border, clip);
+        assertEquals(bottom, clip[3], 0f);
+    }
+
+    @Test
+    public void animatedRevealTracksTheFrontAfterTheStartingMitre() {
+        float[] clip = new float[4];
+        NeoLithIntro.edgeRevealBounds(0, 55f, 61f,
+                10f, 20f, 110f, 70f, 18f, clip);
+        assertEquals(10f, clip[0], 0f);
+        assertEquals(55f, clip[2], 0f);
+
+        NeoLithIntro.edgeRevealBounds(1, 101f, 40f,
+                10f, 20f, 110f, 70f, 18f, clip);
+        assertEquals(40f, clip[1], 0f);
+
+        NeoLithIntro.edgeRevealBounds(2, 80f, 29f,
+                10f, 20f, 110f, 70f, 18f, clip);
+        assertEquals(80f, clip[0], 0f);
+
+        NeoLithIntro.edgeRevealBounds(3, 19f, 50f,
+                10f, 20f, 110f, 70f, 18f, clip);
+        assertEquals(50f, clip[3], 0f);
+    }
+
+    @Test
     public void titleAppearsWhenTheTopEdgeIsDone() {
         // Bottom (100) + right (50) + top (100) = 250 of 300.
         assertEquals(250f / 300f, NeoLithIntro.titleProgress(100f, 50f), 1e-6f);

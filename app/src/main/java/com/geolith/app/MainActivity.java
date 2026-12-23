@@ -868,6 +868,7 @@ public final class MainActivity extends Activity {
         private final Paint borderPaint = new Paint();
         private final Path edgeClipPath = new Path();
         private final float[] segments = new float[16];
+        private final float[] progressBounds = new float[4];
         private final int[] overlayLocation = new int[2];
         private final int[] viewLocation = new int[2];
 
@@ -923,7 +924,7 @@ public final class MainActivity extends Activity {
 
                 Bitmap edgeBitmap;
                 RectF destination;
-                RectF progressClip;
+                RectF progressClip = new RectF();
 
                 // NeoLithIntro segment order: bottom, right, top, left.
                 switch (i) {
@@ -931,36 +932,41 @@ public final class MainActivity extends Activity {
                         edgeBitmap = neoLithBarritaBottomBitmap;
                         destination = new RectF(frameLeft, frameBottom - border,
                                 frameRight, frameBottom);
-                        progressClip = new RectF(Math.min(x1, x2), frameBottom - border,
-                                Math.max(x1, x2), frameBottom);
+
                         break;
                     case NeoLithWindowDrawable.EDGE_RIGHT:
                         edgeBitmap = neoLithBarritaRightBitmap;
                         destination = new RectF(frameRight - border, frameTop,
                                 frameRight, frameBottom);
-                        progressClip = new RectF(frameRight - border, Math.min(y1, y2),
-                                frameRight, Math.max(y1, y2));
+
                         break;
                     case NeoLithWindowDrawable.EDGE_TOP:
                         edgeBitmap = neoLithBarritaTopBitmap;
                         destination = new RectF(frameLeft, frameTop,
                                 frameRight, frameTop + border);
-                        progressClip = new RectF(Math.min(x1, x2), frameTop,
-                                Math.max(x1, x2), frameTop + border);
+
                         break;
                     case NeoLithWindowDrawable.EDGE_LEFT:
                         edgeBitmap = neoLithBarritaLeftBitmap;
                         destination = new RectF(frameLeft, frameTop,
                                 frameLeft + border, frameBottom);
-                        progressClip = new RectF(frameLeft, Math.min(y1, y2),
-                                frameLeft + border, Math.max(y1, y2));
+
                         break;
                     default:
                         continue;
                 }
 
-                // Clip each side to its own 45-degree mitred polygon first.
-                // The progress clip then reveals only the already-drawn part.
+                // Reveal the complete starting mitre wedge as soon as this
+                // edge begins, then reveal its terminal wedge when it reaches
+                // the next corner. The edge polygon still owns the diagonal.
+                NeoLithIntro.edgeRevealBounds(i, x2, y2,
+                        frameLeft, frameTop, frameRight, frameBottom,
+                        border, progressBounds);
+                progressClip.set(progressBounds[0], progressBounds[1],
+                        progressBounds[2], progressBounds[3]);
+
+                // Intersect the reveal rectangle with the same 45-degree
+                // polygon used by the static frame, preserving the shared cut.
                 NeoLithWindowDrawable.setEdgeClipPath(edgeClipPath,
                         frameLeft, frameTop, frameRight, frameBottom,
                         border, i);
