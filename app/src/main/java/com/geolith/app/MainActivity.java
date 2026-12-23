@@ -206,6 +206,14 @@ public final class MainActivity extends Activity {
                 : android.R.style.Theme_Material_Light_NoActionBar);
         if (neoRagexActive) {
             applyNeoRagexColors();
+            // Allow NeoLith to draw into the physical display cutout area.
+            // The default mode may leave a black strip around the camera cutout
+            // on Android versions before the enforced edge-to-edge behaviour.
+            WindowManager.LayoutParams windowParams = getWindow().getAttributes();
+            windowParams.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(windowParams);
+
             // NeoLith applies immersive flags after setContentView(), once
             // its root view has been attached to the Window decor.
         } else {
