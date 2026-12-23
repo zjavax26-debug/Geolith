@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -15,16 +16,21 @@ import android.graphics.drawable.Drawable;
 /**
  * NeoLith window background built from the original 23x1 barrita.png strip.
  *
- * The long 23-pixel axis is always perpendicular to each window edge and
- * points toward the window interior. The one-pixel axis is stretched along
- * the length of that edge. Four pre-oriented variants preserve that rule on
- * every side, including the two opposite edges.
+ * Each edge is clipped to a separate trapezoid. Adjacent trapezoids share a
+ * 45-degree diagonal miter line, so no bar is painted over another at corners.
+ * The 23-pixel axis stays perpendicular to each edge and points into the panel.
  */
 final class NeoLithWindowDrawable extends Drawable {
     /** Frame is intentionally slightly wider than the title label band. */
     static final int BORDER_DP = 18;
     /** The title sits centred over the top frame, not underneath it. */
     static final int TITLE_BAR_DP = 16;
+
+    // Segment/edge order must match NeoLithIntro: bottom, right, top, left.
+    static final int EDGE_BOTTOM = 0;
+    static final int EDGE_RIGHT = 1;
+    static final int EDGE_TOP = 2;
+    static final int EDGE_LEFT = 3;
 
     private static final int GRID_DP = 4;
     private static final int GRID_COLOR = 0x203a5cff;
@@ -33,6 +39,7 @@ final class NeoLithWindowDrawable extends Drawable {
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final RectF edgeBounds = new RectF();
+    private final Path edgeClipPath = new Path();
     private final float borderPx;
     private final int fillColor;
     private final boolean grid;
@@ -78,6 +85,48 @@ final class NeoLithWindowDrawable extends Drawable {
         return bitmap == null || bitmap.isRecycled();
     }
 
+    /**
+     * Reuses {@code path} to describe one side of a rectangular frame.
+     * The diagonal from each outer corner to its matching inner corner is the
+     * exact shared join: each adjoining edge owns one half of the corner square.
+     */
+    static void setEdgeClipPath(Path path, float left, float top,
+                                float right, float bottom, float thickness, int edge) {
+        float cut = Math.min(thickness,
+                Math.min((right - left) * 0.5f, (bottom - top) * 0.5f));
+        path.reset();
+
+        switch (edge) {
+            case EDGE_BOTTOM:
+                path.moveTo(left, bottom);
+                path.lineTo(right, bottom);
+                path.lineTo(right - cut, bottom - cut);
+                path.lineTo(left + cut, bottom - cut);
+                break;
+            case EDGE_RIGHT:
+                path.moveTo(right, top);
+                path.lineTo(right, bottom);
+                path.lineTo(right - cut, bottom - cut);
+                path.lineTo(right - cut, top + cut);
+                break;
+            case EDGE_TOP:
+                path.moveTo(left, top);
+                path.lineTo(right, top);
+                path.lineTo(right - cut, top + cut);
+                path.lineTo(left + cut, top + cut);
+                break;
+            case EDGE_LEFT:
+                path.moveTo(left, top);
+                path.lineTo(left + cut, top + cut);
+                path.lineTo(left + cut, bottom - cut);
+                path.lineTo(left, bottom);
+                break;
+            default:
+                throw new IllegalArgumentException("Unknown NeoLith frame edge: " + edge);
+        }
+        path.close();
+    }
+
     @Override
     public void draw(Canvas canvas) {
         Rect bounds = getBounds();
@@ -95,19 +144,33 @@ final class NeoLithWindowDrawable extends Drawable {
             canvas.drawRect(bounds, gridPaint);
         }
 
-        // Every image is mapped with its 23px axis across the frame thickness.
-        // The 1px axis stretches down the edge; adjacent strips overlap at corners.
-        edgeBounds.set(left, top, right, top + borderPx);
-        canvas.drawBitmap(topBarrita, null, edgeBounds, borderPaint);
+        // Four non-overlapping edge polygons. Their 45-degree diagonal cuts
+        // meet exactly from each outer corner to the corresponding inner one.
+        drawEdge(canvas, topBarrita, EDGE_TOP,
+                left, top, right, bottom,
+                new RectF(left, top, right, top + borderPx));
 
-        edgeBounds.set(left, bottom - borderPx, right, bottom);
-        canvas.drawBitmap(bottomBarrita, null, edgeBounds, borderPaint);
+        drawEdge(canvas, rightBarrita, EDGE_RIGHT,
+                left, top, right, bottom,
+                new RectF(right - borderPx, top, right, bottom));
 
-        edgeBounds.set(left, top, left + borderPx, bottom);
-        canvas.drawBitmap(leftBarrita, null, edgeBounds, borderPaint);
+        drawEdge(canvas, bottomBarrita, EDGE_BOTTOM,
+                left, top, right, bottom,
+                new RectF(left, bottom - borderPx, right, bottom));
 
-        edgeBounds.set(right - borderPx, top, right, bottom);
-        canvas.drawBitmap(rightBarrita, null, edgeBounds, borderPaint);
+        drawEdge(canvas, leftBarrita, EDGE_LEFT,
+                left, top, right, bottom,
+                new RectF(left, top, left + borderPx, bottom));
+    }
+
+    private void drawEdge(Canvas canvas, Bitmap bitmap, int edge,
+                          float left, float top, float right, float bottom,
+                          RectF destination) {
+        setEdgeClipPath(edgeClipPath, left, top, right, bottom, borderPx, edge);
+        int save = canvas.save();
+        canvas.clipPath(edgeClipPath);
+        canvas.drawBitmap(bitmap, null, destination, borderPaint);
+        canvas.restoreToCount(save);
     }
 
     @Override

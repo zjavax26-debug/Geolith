@@ -866,6 +866,7 @@ public final class MainActivity extends Activity {
     private final class NeoRagexIntroOverlay extends View {
         private long elapsedMs;
         private final Paint borderPaint = new Paint();
+        private final Path edgeClipPath = new Path();
         private final float[] segments = new float[16];
         private final int[] overlayLocation = new int[2];
         private final int[] viewLocation = new int[2];
@@ -897,54 +898,77 @@ public final class MainActivity extends Activity {
         private void drawWindow(Canvas canvas, LinearLayout window) {
             if (window == null || window.getWidth() <= 0 || window.getHeight() <= 0) return;
 
-            // Same line the real window draws: a stroke centred half its
-            // thickness inside the window bounds.
+            // The centre line defines the same perimeter used by NeoLithIntro.
             float half = dp(NeoLithWindowDrawable.BORDER_DP) / 2f;
+            float border = half * 2f;
             window.getLocationInWindow(viewLocation);
             float left = viewLocation[0] - overlayLocation[0] + half;
             float top = viewLocation[1] - overlayLocation[1] + half;
             float right = left + window.getWidth() - 2f * half;
             float bottom = top + window.getHeight() - 2f * half;
 
-            float progress = NeoLithIntro.borderProgress(elapsedMs, neoIntroBorderMs);
-            int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
             float frameLeft = left - half;
             float frameTop = top - half;
             float frameRight = right + half;
             float frameBottom = bottom + half;
+
+            float progress = NeoLithIntro.borderProgress(elapsedMs, neoIntroBorderMs);
+            int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
 
             for (int i = 0; i < count; i++) {
                 float x1 = segments[i * 4];
                 float y1 = segments[i * 4 + 1];
                 float x2 = segments[i * 4 + 2];
                 float y2 = segments[i * 4 + 3];
-                if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) {
-                    // Top/bottom: the 23-pixel axis points vertically inward.
-                    boolean bottomEdge = Math.abs(y1 - bottom) < Math.abs(y1 - top);
-                    Bitmap edgeBitmap = bottomEdge
-                            ? neoLithBarritaBottomBitmap : neoLithBarritaTopBitmap;
-                    float y = bottomEdge ? bottom : top;
-                    RectF destination = new RectF(
-                            frameLeft, y - half, frameRight, y + half);
-                    canvas.save();
-                    canvas.clipRect(Math.min(x1, x2), y - half,
-                            Math.max(x1, x2), y + half);
-                    canvas.drawBitmap(edgeBitmap, null, destination, borderPaint);
-                    canvas.restore();
-                } else {
-                    // Left/right: the 23-pixel axis points horizontally inward.
-                    boolean rightEdge = Math.abs(x1 - right) < Math.abs(x1 - left);
-                    Bitmap edgeBitmap = rightEdge
-                            ? neoLithBarritaRightBitmap : neoLithBarritaLeftBitmap;
-                    float x = rightEdge ? right : left;
-                    RectF destination = new RectF(
-                            x - half, frameTop, x + half, frameBottom);
-                    canvas.save();
-                    canvas.clipRect(x - half, Math.min(y1, y2),
-                            x + half, Math.max(y1, y2));
-                    canvas.drawBitmap(edgeBitmap, null, destination, borderPaint);
-                    canvas.restore();
+
+                Bitmap edgeBitmap;
+                RectF destination;
+                RectF progressClip;
+
+                // NeoLithIntro segment order: bottom, right, top, left.
+                switch (i) {
+                    case NeoLithWindowDrawable.EDGE_BOTTOM:
+                        edgeBitmap = neoLithBarritaBottomBitmap;
+                        destination = new RectF(frameLeft, frameBottom - border,
+                                frameRight, frameBottom);
+                        progressClip = new RectF(Math.min(x1, x2), frameBottom - border,
+                                Math.max(x1, x2), frameBottom);
+                        break;
+                    case NeoLithWindowDrawable.EDGE_RIGHT:
+                        edgeBitmap = neoLithBarritaRightBitmap;
+                        destination = new RectF(frameRight - border, frameTop,
+                                frameRight, frameBottom);
+                        progressClip = new RectF(frameRight - border, Math.min(y1, y2),
+                                frameRight, Math.max(y1, y2));
+                        break;
+                    case NeoLithWindowDrawable.EDGE_TOP:
+                        edgeBitmap = neoLithBarritaTopBitmap;
+                        destination = new RectF(frameLeft, frameTop,
+                                frameRight, frameTop + border);
+                        progressClip = new RectF(Math.min(x1, x2), frameTop,
+                                Math.max(x1, x2), frameTop + border);
+                        break;
+                    case NeoLithWindowDrawable.EDGE_LEFT:
+                        edgeBitmap = neoLithBarritaLeftBitmap;
+                        destination = new RectF(frameLeft, frameTop,
+                                frameLeft + border, frameBottom);
+                        progressClip = new RectF(frameLeft, Math.min(y1, y2),
+                                frameLeft + border, Math.max(y1, y2));
+                        break;
+                    default:
+                        continue;
                 }
+
+                // Clip each side to its own 45-degree mitred polygon first.
+                // The progress clip then reveals only the already-drawn part.
+                NeoLithWindowDrawable.setEdgeClipPath(edgeClipPath,
+                        frameLeft, frameTop, frameRight, frameBottom,
+                        border, i);
+                canvas.save();
+                canvas.clipPath(edgeClipPath);
+                canvas.clipRect(progressClip);
+                canvas.drawBitmap(edgeBitmap, null, destination, borderPaint);
+                canvas.restore();
             }
 
             // The title shows as soon as the top edge has been drawn.
