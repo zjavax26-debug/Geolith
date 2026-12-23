@@ -124,7 +124,8 @@ public class NeoLithIntroTest {
         assertEquals(0.5f, NeoLithIntro.contentAlpha(2550L, 2000L, 500L, 100L), 0.0001f);
         assertEquals(1f, NeoLithIntro.contentAlpha(2600L, 2000L, 500L, 100L), 0f);
         assertEquals(1f, NeoLithIntro.contentAlpha(2001L, 2000L, 0L, 0L), 0f);
-        assertEquals(0f, NeoLithIntro.borderProgress(100L, 0L), 0f);
+        assertEquals(0f, NeoLithIntro.borderProgress(0L, 0L), 0f);
+        assertEquals(1f, NeoLithIntro.borderProgress(1L, 0L), 0f);
     }
 
     /**
