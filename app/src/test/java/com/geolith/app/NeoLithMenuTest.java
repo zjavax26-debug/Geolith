@@ -50,6 +50,23 @@ public class NeoLithMenuTest {
     }
 
     @Test
+    public void miscPageIncludesNeoLithStartupAnimationSettings() {
+        NeoLithMenu menu = new NeoLithMenu();
+        assertTrue(menu.open(NeoLithMenu.OPEN_MISC));
+        NeoLithMenu.Page page = menu.page(new NeoLithMenu.State());
+        boolean found = false;
+        for (NeoLithMenu.Entry entry : page.entries) {
+            if (NeoLithMenu.INTRO_TIMING.equals(entry.id)) {
+                found = true;
+                assertEquals("STARTUP ANIMATION", entry.label);
+                assertTrue(entry.enabled);
+            }
+        }
+        assertTrue("MISC must expose intro timing controls", found);
+        assertEquals(NeoLithMenu.BACK, page.entries.get(page.entries.size() - 1).id);
+    }
+
+    @Test
     public void onlyOpenEntriesChangeThePage() {
         NeoLithMenu menu = new NeoLithMenu();
         assertFalse(menu.open(NeoLithMenu.DIRECTORIES));

@@ -39,6 +39,7 @@ public final class NeoLithMenu {
     public static final String SOUND_VOLUME = "sound-volume";
     public static final String THEME_FILES = "theme-files";
     public static final String CHANGE_THEME = "change-theme";
+    public static final String INTRO_TIMING = "intro-timing";
 
     /** Values shown in "&lt; ... &gt;" entries. */
     public static final class State {
@@ -145,6 +146,7 @@ public final class NeoLithMenu {
         if (PAGE_MISC.equals(pageId)) {
             entries.add(new Entry(THEME_FILES, "THEME FILES", true));
             entries.add(new Entry(CHANGE_THEME, "CHANGE THEME", true));
+            entries.add(new Entry(INTRO_TIMING, "STARTUP ANIMATION", true));
             entries.add(new Entry(BACK, "BACK TO MAIN", true));
             return new Page(pageId, "MISC OPTIONS", entries);
         }

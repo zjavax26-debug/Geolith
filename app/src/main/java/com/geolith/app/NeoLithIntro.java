@@ -33,22 +33,41 @@ public final class NeoLithIntro {
     }
 
     public static long totalMs() {
-        return BORDER_MS + CONTENT_DELAY_MS + CONTENT_FADE_MS;
+        return totalMs(BORDER_MS, CONTENT_DELAY_MS, CONTENT_FADE_MS);
+    }
+
+    /** Total animation duration for a user-configured NeoLith intro. */
+    public static long totalMs(long borderMs, long contentDelayMs, long contentFadeMs) {
+        return Math.max(1L, borderMs) + Math.max(0L, contentDelayMs)
+                + Math.max(0L, contentFadeMs);
     }
 
     /** Fraction (0..1) of the border line already drawn after {@code elapsedMs}. */
     public static float borderProgress(long elapsedMs) {
+        return borderProgress(elapsedMs, BORDER_MS);
+    }
+
+    /** Fraction using a configurable border-draw duration. */
+    public static float borderProgress(long elapsedMs, long borderMs) {
+        long duration = Math.max(1L, borderMs);
         if (elapsedMs <= 0L) return 0f;
-        if (elapsedMs >= BORDER_MS) return 1f;
-        return elapsedMs / (float) BORDER_MS;
+        if (elapsedMs >= duration) return 1f;
+        return elapsedMs / (float) duration;
     }
 
     /** 0 while the windows are still empty, 1 once the contents are fully shown. */
     public static float contentAlpha(long elapsedMs) {
-        long start = BORDER_MS + CONTENT_DELAY_MS;
+        return contentAlpha(elapsedMs, BORDER_MS, CONTENT_DELAY_MS, CONTENT_FADE_MS);
+    }
+
+    /** Content alpha using the three configurable intro timings. */
+    public static float contentAlpha(long elapsedMs, long borderMs,
+                                     long contentDelayMs, long contentFadeMs) {
+        long start = Math.max(1L, borderMs) + Math.max(0L, contentDelayMs);
+        long fade = Math.max(0L, contentFadeMs);
         if (elapsedMs <= start) return 0f;
-        if (elapsedMs >= start + CONTENT_FADE_MS) return 1f;
-        return (elapsedMs - start) / (float) CONTENT_FADE_MS;
+        if (fade == 0L || elapsedMs >= start + fade) return 1f;
+        return (elapsedMs - start) / (float) fade;
     }
 
     /**

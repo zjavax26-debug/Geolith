@@ -89,6 +89,15 @@ public final class MainActivity extends Activity {
     private static final String PREF_NEO_BACKGROUND_URI = "neoragex_background_uri";
     private static final String PREF_UI_SKIN = "ui_skin";
     private static final String PREF_THEME_MODE = "theme_mode";
+    private static final String PREF_NEOLITH_INTRO_BORDER_MS = "neolith_intro_border_ms";
+    private static final String PREF_NEOLITH_INTRO_DELAY_MS = "neolith_intro_content_delay_ms";
+    private static final String PREF_NEOLITH_INTRO_FADE_MS = "neolith_intro_content_fade_ms";
+    private static final int MIN_NEOLITH_BORDER_MS = 500;
+    private static final int MAX_NEOLITH_BORDER_MS = 6000;
+    private static final int MIN_NEOLITH_DELAY_MS = 0;
+    private static final int MAX_NEOLITH_DELAY_MS = 3000;
+    private static final int MIN_NEOLITH_FADE_MS = 0;
+    private static final int MAX_NEOLITH_FADE_MS = 1000;
     private static final int MAX_NEOLITH_LOG_LINES = 120;
     /** Highlight yellow measured on the NeoRAGEx PC interface. */
     private static final int NEO_YELLOW = Color.rgb(241, 250, 21);
@@ -131,6 +140,9 @@ public final class MainActivity extends Activity {
     private TextView neoMenuTitle;
     private LinearLayout neoMenuItems;
     private int neoIntroRetries;
+    private long neoIntroBorderMs = NeoLithIntro.BORDER_MS;
+    private long neoIntroContentDelayMs = NeoLithIntro.CONTENT_DELAY_MS;
+    private long neoIntroContentFadeMs = NeoLithIntro.CONTENT_FADE_MS;
     private String neoCatalogAnnounced = "";
     private GameCatalogEntry neoSelectedGame;
     private long neoPreviewRequestId;
@@ -790,6 +802,10 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        loadNeoLithIntroTimingPreferences();
+        final long introDurationMs = NeoLithIntro.totalMs(
+                neoIntroBorderMs, neoIntroContentDelayMs, neoIntroContentFadeMs);
+
         NeoRagexIntroOverlay overlay = new NeoRagexIntroOverlay(this);
         neoIntroOverlay = overlay;
         neoRoot.addView(overlay, new FrameLayout.LayoutParams(
@@ -808,12 +824,13 @@ public final class MainActivity extends Activity {
 
         neoIntroAnimator = ValueAnimator.ofFloat(0f, 1f);
         neoIntroAnimator.setInterpolator(new LinearInterpolator());
-        neoIntroAnimator.setDuration(NeoLithIntro.totalMs());
+        neoIntroAnimator.setDuration(introDurationMs);
         neoIntroAnimator.addUpdateListener(animation -> {
-            long elapsed = Math.round(animation.getAnimatedFraction() * NeoLithIntro.totalMs());
+            long elapsed = Math.round(animation.getAnimatedFraction() * introDurationMs);
             overlay.setElapsed(elapsed);
             if (neoGamesPage != null) {
-                neoGamesPage.setAlpha(NeoLithIntro.contentAlpha(elapsed));
+                neoGamesPage.setAlpha(NeoLithIntro.contentAlpha(elapsed,
+                        neoIntroBorderMs, neoIntroContentDelayMs, neoIntroContentFadeMs));
             }
         });
         neoIntroAnimator.addListener(new AnimatorListenerAdapter() {
@@ -883,7 +900,7 @@ public final class MainActivity extends Activity {
             float right = left + window.getWidth() - 2f * half;
             float bottom = top + window.getHeight() - 2f * half;
 
-            float progress = NeoLithIntro.borderProgress(elapsedMs);
+            float progress = NeoLithIntro.borderProgress(elapsedMs, neoIntroBorderMs);
             int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
             for (int i = 0; i < count; i++) {
                 canvas.drawLine(segments[i * 4], segments[i * 4 + 1],
@@ -981,18 +998,36 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout createNeoWindow(String title, boolean transparentFill) {
+        final float density = getResources().getDisplayMetrics().density;
+        final int borderDp = NeoLithWindowDrawable.BORDER_DP;
+        final int borderPx = Math.max(4, Math.round(borderDp * density));
+
         LinearLayout window = new LinearLayout(this);
         window.setOrientation(LinearLayout.VERTICAL);
-        window.setPadding(dp(7), dp(5), dp(7), dp(6));
+        // Content padding: left/right/bottom clear the border; top leaves room
+        // so the title can sit on the top border bar.
+        window.setPadding(borderPx + dp(4), borderPx + dp(2), borderPx + dp(4), borderPx + dp(4));
         window.setBackground(new NeoLithWindowDrawable(
-                getResources().getDisplayMetrics().density,
+                density,
                 transparentFill ? Color.TRANSPARENT : 0xb8050a28,
                 !transparentFill));
+        window.setClipToPadding(false);
+        window.setClipChildren(false);
 
+        // Title sits ON the top border (classic NeoRAGEx look).
+        // Negative top margin pulls it up so its vertical centre is on the bar.
         TextView heading = neoLabel(title, 12, true);
-        heading.setPadding(dp(5), dp(1), dp(5), dp(5));
-        window.addView(heading, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        heading.setBackgroundColor(NeoLithWindowDrawable.BORDER_COLOR);
+        heading.setPadding(dp(8), dp(2), dp(8), dp(2));
+        heading.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+        heading.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, borderPx + dp(4));
+        // Pull title up so it overlaps the top border bar
+        titleLp.topMargin = -(borderPx + dp(2));
+        titleLp.leftMargin = dp(6);
+        titleLp.bottomMargin = dp(4);
+        window.addView(heading, titleLp);
         return window;
     }
 
@@ -1122,6 +1157,9 @@ public final class MainActivity extends Activity {
             case NeoLithMenu.CHANGE_THEME:
                 showMainThemePicker();
                 break;
+            case NeoLithMenu.INTRO_TIMING:
+                showNeoLithIntroTimingSettings();
+                break;
             default:
                 break;
         }
@@ -1144,6 +1182,108 @@ public final class MainActivity extends Activity {
         footer.setClickable(false);
         footer.setFocusable(false);
         return footer;
+    }
+
+    private void loadNeoLithIntroTimingPreferences() {
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        neoIntroBorderMs = clampNeoIntroTiming(preferences.getInt(
+                PREF_NEOLITH_INTRO_BORDER_MS, (int) NeoLithIntro.BORDER_MS),
+                MIN_NEOLITH_BORDER_MS, MAX_NEOLITH_BORDER_MS);
+        neoIntroContentDelayMs = clampNeoIntroTiming(preferences.getInt(
+                PREF_NEOLITH_INTRO_DELAY_MS, (int) NeoLithIntro.CONTENT_DELAY_MS),
+                MIN_NEOLITH_DELAY_MS, MAX_NEOLITH_DELAY_MS);
+        neoIntroContentFadeMs = clampNeoIntroTiming(preferences.getInt(
+                PREF_NEOLITH_INTRO_FADE_MS, (int) NeoLithIntro.CONTENT_FADE_MS),
+                MIN_NEOLITH_FADE_MS, MAX_NEOLITH_FADE_MS);
+    }
+
+    private static int clampNeoIntroTiming(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private void showNeoLithIntroTimingSettings() {
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
+        int[] values = {
+                clampNeoIntroTiming(preferences.getInt(PREF_NEOLITH_INTRO_BORDER_MS,
+                        (int) NeoLithIntro.BORDER_MS), MIN_NEOLITH_BORDER_MS, MAX_NEOLITH_BORDER_MS),
+                clampNeoIntroTiming(preferences.getInt(PREF_NEOLITH_INTRO_DELAY_MS,
+                        (int) NeoLithIntro.CONTENT_DELAY_MS), MIN_NEOLITH_DELAY_MS, MAX_NEOLITH_DELAY_MS),
+                clampNeoIntroTiming(preferences.getInt(PREF_NEOLITH_INTRO_FADE_MS,
+                        (int) NeoLithIntro.CONTENT_FADE_MS), MIN_NEOLITH_FADE_MS, MAX_NEOLITH_FADE_MS)
+        };
+
+        LinearLayout settings = new LinearLayout(this);
+        settings.setOrientation(LinearLayout.VERTICAL);
+        settings.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        TextView note = neoLabel("NEOLITH THEME ONLY · APPLIES ON NEXT START", 10, true);
+        note.setTextColor(secondaryText);
+        settings.addView(note, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        addNeoLithTimingControl(settings, "BORDER DRAW TIME", MIN_NEOLITH_BORDER_MS,
+                MAX_NEOLITH_BORDER_MS, 100, values, 0);
+        addNeoLithTimingControl(settings, "CONTENT DELAY", MIN_NEOLITH_DELAY_MS,
+                MAX_NEOLITH_DELAY_MS, 20, values, 1);
+        addNeoLithTimingControl(settings, "CONTENT FADE", MIN_NEOLITH_FADE_MS,
+                MAX_NEOLITH_FADE_MS, 10, values, 2);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(settings, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("STARTUP ANIMATION")
+                .setView(scroll, dp(16), dp(4), dp(16), dp(4))
+                .setPositiveButton("SAVE", (dialog, which) -> {
+                    preferences.edit()
+                            .putInt(PREF_NEOLITH_INTRO_BORDER_MS, values[0])
+                            .putInt(PREF_NEOLITH_INTRO_DELAY_MS, values[1])
+                            .putInt(PREF_NEOLITH_INTRO_FADE_MS, values[2])
+                            .apply();
+                    addNeoEvent("NeoLith startup timing saved");
+                    renderNeoMenu();
+                })
+                .setNeutralButton("DEFAULTS", (dialog, which) -> {
+                    preferences.edit()
+                            .putInt(PREF_NEOLITH_INTRO_BORDER_MS, (int) NeoLithIntro.BORDER_MS)
+                            .putInt(PREF_NEOLITH_INTRO_DELAY_MS, (int) NeoLithIntro.CONTENT_DELAY_MS)
+                            .putInt(PREF_NEOLITH_INTRO_FADE_MS, (int) NeoLithIntro.CONTENT_FADE_MS)
+                            .apply();
+                    addNeoEvent("NeoLith startup timing restored");
+                    renderNeoMenu();
+                })
+                .setNegativeButton("CANCEL", null)
+                .show();
+    }
+
+    private void addNeoLithTimingControl(LinearLayout parent, String title,
+                                         int min, int max, int step,
+                                         int[] values, int valueIndex) {
+        TextView valueLabel = neoLabel(title + " < " + values[valueIndex] + " ms >", 11, true);
+        valueLabel.setPadding(0, dp(10), 0, 0);
+        parent.addView(valueLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        android.widget.SeekBar seekBar = new android.widget.SeekBar(this);
+        seekBar.setMax(Math.max(0, (max - min) / step));
+        seekBar.setProgress((values[valueIndex] - min) / step);
+        seekBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                values[valueIndex] = min + progress * step;
+                valueLabel.setText(NeoRageFontAtlas.styledText(
+                        title + " < " + values[valueIndex] + " ms >"));
+            }
+
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) { }
+        });
+        parent.addView(seekBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
     }
 
     private void showNeoMachineSettings() {

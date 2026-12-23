@@ -115,6 +115,18 @@ public class NeoLithIntroTest {
         assertEquals(0.5f, NeoLithIntro.borderProgress(NeoLithIntro.BORDER_MS / 2), 1e-6f);
     }
 
+    @Test
+    public void customIntroTimingsAreUsedAndClampSafely() {
+        assertEquals(2600L, NeoLithIntro.totalMs(2000L, 500L, 100L));
+        assertEquals(0.5f, NeoLithIntro.borderProgress(1000L, 2000L), 0.0001f);
+        assertEquals(1f, NeoLithIntro.borderProgress(2500L, 2000L), 0f);
+        assertEquals(0f, NeoLithIntro.contentAlpha(2500L, 2000L, 500L, 100L), 0f);
+        assertEquals(0.5f, NeoLithIntro.contentAlpha(2550L, 2000L, 500L, 100L), 0.0001f);
+        assertEquals(1f, NeoLithIntro.contentAlpha(2600L, 2000L, 500L, 100L), 0f);
+        assertEquals(1f, NeoLithIntro.contentAlpha(2001L, 2000L, 0L, 0L), 0f);
+        assertEquals(0f, NeoLithIntro.borderProgress(100L, 0L), 0f);
+    }
+
     /**
      * Seconds at which each edge of each PC window was complete in the screen
      * recording (bottom, right, top, left), against the model. The recording
