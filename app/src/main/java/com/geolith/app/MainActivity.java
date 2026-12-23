@@ -206,7 +206,8 @@ public final class MainActivity extends Activity {
                 : android.R.style.Theme_Material_Light_NoActionBar);
         if (neoRagexActive) {
             applyNeoRagexColors();
-            applySystemBarColors();
+            // NeoLith applies immersive flags after setContentView(), once
+            // its root view has been attached to the Window decor.
         } else {
             applyAppearanceColors();
         }
@@ -451,19 +452,11 @@ public final class MainActivity extends Activity {
         // hiding system bars alone is not enough: decor fitting can still leave
         // their old inset as an empty strip. Disable decor fitting explicitly.
         if (android.os.Build.VERSION.SDK_INT >= 30) {
+            // Only configure edge-to-edge layout here. System bars are hidden
+            // by the legacy immersive flags below, after the decor is attached.
+            // Avoid touching WindowInsetsController during Activity onCreate:
+            // some OEM Android 12 decor implementations are not ready yet.
             window.setDecorFitsSystemWindows(!neoLith);
-            android.view.WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int bars = android.view.WindowInsets.Type.statusBars()
-                        | android.view.WindowInsets.Type.navigationBars();
-                if (neoLith) {
-                    controller.hide(bars);
-                    controller.setSystemBarsBehavior(
-                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                } else {
-                    controller.show(bars);
-                }
-            }
         }
 
         // Keep the legacy immersive flags as a compatibility fallback and to
