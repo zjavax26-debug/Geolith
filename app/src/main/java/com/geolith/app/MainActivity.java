@@ -1237,7 +1237,7 @@ public final class MainActivity extends Activity {
 
         new AlertDialog.Builder(this)
                 .setTitle("STARTUP ANIMATION")
-                .setView(scroll, dp(16), dp(4), dp(16), dp(4))
+                .setView(scroll)
                 .setPositiveButton("SAVE", (dialog, which) -> {
                     preferences.edit()
                             .putInt(PREF_NEOLITH_INTRO_BORDER_MS, values[0])
