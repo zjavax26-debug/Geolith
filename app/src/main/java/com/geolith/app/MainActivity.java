@@ -447,8 +447,27 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(backgroundColor);
         window.setNavigationBarColor(backgroundColor);
 
-        // Hide the status bar at the Window level as well as through immersive
-        // system UI flags. LAYOUT_IN_SCREEN prevents Android reserving a top strip.
+        // NeoLith draws its frame from the physical top edge. On Android 11+
+        // hiding system bars alone is not enough: decor fitting can still leave
+        // their old inset as an empty strip. Disable decor fitting explicitly.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(!neoLith);
+            android.view.WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int bars = android.view.WindowInsets.Type.statusBars()
+                        | android.view.WindowInsets.Type.navigationBars();
+                if (neoLith) {
+                    controller.hide(bars);
+                    controller.setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else {
+                    controller.show(bars);
+                }
+            }
+        }
+
+        // Keep the legacy immersive flags as a compatibility fallback and to
+        // preserve sticky immersive behaviour on device-specific Android builds.
         if (neoLith) {
             window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
@@ -656,6 +675,7 @@ public final class MainActivity extends Activity {
         folderStatus.setVisibility(View.GONE);
 
         neoRoot = new FrameLayout(this);
+        neoRoot.setFitsSystemWindows(false);
         neoRoot.setBackgroundColor(Color.rgb(2, 5, 22));
 
         int pageWidth = getResources().getDisplayMetrics().widthPixels;
@@ -704,7 +724,6 @@ public final class MainActivity extends Activity {
         neoRoot.addView(neoFooter, footerParams);
 
         setContentView(neoRoot);
-        neoRoot.setFitsSystemWindows(false);
         neoRoot.post(this::applySystemBarColors);
         neoSounds = new NeoLithSounds(this);
         renderNeoMenu();
@@ -755,7 +774,8 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.61f);
-        gamesParams.topMargin = dp(8);
+        // Start at the first physical pixel in NeoLith; decor insets are
+        // disabled for this theme so no status-bar-height gap is needed.
         gamesParams.bottomMargin = dp(8);
         page.addView(gamesWindow, gamesParams);
 
@@ -1015,7 +1035,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.48f);
-        optionsParams.topMargin = dp(8);
+        // Align OPTIONS with the top edge of the fullscreen NeoLith page.
         optionsParams.bottomMargin = dp(8);
         page.addView(optionsWindow, optionsParams);
 
