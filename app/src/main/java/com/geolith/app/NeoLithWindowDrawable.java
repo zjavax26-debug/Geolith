@@ -13,12 +13,12 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
- * NeoLith window background.
+ * NeoLith window background built from the original 23x1 barrita.png strip.
  *
- * The frame uses the original 23x1 barrita.png asset. Its alpha gradient is
- * stretched along each edge, and the same bitmap is rotated for the vertical
- * sides. The drawable keeps the panel fill and subtle grid independent from
- * the frame, including transparent preview windows.
+ * The long 23-pixel axis is always perpendicular to each window edge and
+ * points toward the window interior. The one-pixel axis is stretched along
+ * the length of that edge. Four pre-oriented variants preserve that rule on
+ * every side, including the two opposite edges.
  */
 final class NeoLithWindowDrawable extends Drawable {
     /** Frame is intentionally slightly wider than the title label band. */
@@ -36,19 +36,25 @@ final class NeoLithWindowDrawable extends Drawable {
     private final float borderPx;
     private final int fillColor;
     private final boolean grid;
-    private final Bitmap horizontalBarrita;
-    private final Bitmap verticalBarrita;
+
+    private final Bitmap topBarrita;
+    private final Bitmap bottomBarrita;
+    private final Bitmap leftBarrita;
+    private final Bitmap rightBarrita;
 
     NeoLithWindowDrawable(float density, int fillColor, boolean grid,
-                          Bitmap horizontalBarrita, Bitmap verticalBarrita) {
-        if (horizontalBarrita == null || horizontalBarrita.isRecycled()
-                || verticalBarrita == null || verticalBarrita.isRecycled()) {
-            throw new IllegalArgumentException("NeoLith barrita bitmaps must be valid.");
+                          Bitmap topBarrita, Bitmap bottomBarrita,
+                          Bitmap leftBarrita, Bitmap rightBarrita) {
+        if (isInvalid(topBarrita) || isInvalid(bottomBarrita)
+                || isInvalid(leftBarrita) || isInvalid(rightBarrita)) {
+            throw new IllegalArgumentException("All four NeoLith barrita orientations must be valid.");
         }
         this.fillColor = fillColor;
         this.grid = grid && Color.alpha(fillColor) > 0;
-        this.horizontalBarrita = horizontalBarrita;
-        this.verticalBarrita = verticalBarrita;
+        this.topBarrita = topBarrita;
+        this.bottomBarrita = bottomBarrita;
+        this.leftBarrita = leftBarrita;
+        this.rightBarrita = rightBarrita;
         borderPx = Math.max(2f, Math.round(BORDER_DP * density));
 
         fillPaint.setStyle(Paint.Style.FILL);
@@ -68,6 +74,10 @@ final class NeoLithWindowDrawable extends Drawable {
         borderPaint.setDither(true);
     }
 
+    private static boolean isInvalid(Bitmap bitmap) {
+        return bitmap == null || bitmap.isRecycled();
+    }
+
     @Override
     public void draw(Canvas canvas) {
         Rect bounds = getBounds();
@@ -85,17 +95,19 @@ final class NeoLithWindowDrawable extends Drawable {
             canvas.drawRect(bounds, gridPaint);
         }
 
-        // Stretch the complete 23-pixel strip along horizontal edges.
+        // Every image is mapped with its 23px axis across the frame thickness.
+        // The 1px axis stretches down the edge; adjacent strips overlap at corners.
         edgeBounds.set(left, top, right, top + borderPx);
-        canvas.drawBitmap(horizontalBarrita, null, edgeBounds, borderPaint);
-        edgeBounds.set(left, bottom - borderPx, right, bottom);
-        canvas.drawBitmap(horizontalBarrita, null, edgeBounds, borderPaint);
+        canvas.drawBitmap(topBarrita, null, edgeBounds, borderPaint);
 
-        // Draw vertical strips last. Their overlap closes all four corners.
+        edgeBounds.set(left, bottom - borderPx, right, bottom);
+        canvas.drawBitmap(bottomBarrita, null, edgeBounds, borderPaint);
+
         edgeBounds.set(left, top, left + borderPx, bottom);
-        canvas.drawBitmap(verticalBarrita, null, edgeBounds, borderPaint);
+        canvas.drawBitmap(leftBarrita, null, edgeBounds, borderPaint);
+
         edgeBounds.set(right - borderPx, top, right, bottom);
-        canvas.drawBitmap(verticalBarrita, null, edgeBounds, borderPaint);
+        canvas.drawBitmap(rightBarrita, null, edgeBounds, borderPaint);
     }
 
     @Override

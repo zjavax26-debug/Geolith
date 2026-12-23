@@ -133,7 +133,12 @@ public final class MainActivity extends Activity {
     private LinearLayout neoGameListWindow;
     private LinearLayout neoPreviewWindow;
     private Bitmap neoLithBarritaBitmap;
-    private Bitmap neoLithBarritaVerticalBitmap;
+    // Per-side variants keep the 23-pixel axis perpendicular to the frame,
+    // always pointing from the outside edge toward the window interior.
+    private Bitmap neoLithBarritaTopBitmap;
+    private Bitmap neoLithBarritaBottomBitmap;
+    private Bitmap neoLithBarritaLeftBitmap;
+    private Bitmap neoLithBarritaRightBitmap;
     private View neoIntroOverlay;
     private ValueAnimator neoIntroAnimator;
     private NeoRagexPager neoPager;
@@ -903,34 +908,41 @@ public final class MainActivity extends Activity {
 
             float progress = NeoLithIntro.borderProgress(elapsedMs, neoIntroBorderMs);
             int count = NeoLithIntro.segments(left, top, right, bottom, progress, segments);
+            float frameLeft = left - half;
+            float frameTop = top - half;
+            float frameRight = right + half;
+            float frameBottom = bottom + half;
+
             for (int i = 0; i < count; i++) {
                 float x1 = segments[i * 4];
                 float y1 = segments[i * 4 + 1];
                 float x2 = segments[i * 4 + 2];
                 float y2 = segments[i * 4 + 3];
                 if (Math.abs(x2 - x1) >= Math.abs(y2 - y1)) {
-                    // Horizontal segment: crop the full barrita strip to the
-                    // portion already traced along this window edge.
-                    float y = (y1 + y2) * 0.5f;
+                    // Top/bottom: the 23-pixel axis points vertically inward.
+                    boolean bottomEdge = Math.abs(y1 - bottom) < Math.abs(y1 - top);
+                    Bitmap edgeBitmap = bottomEdge
+                            ? neoLithBarritaBottomBitmap : neoLithBarritaTopBitmap;
+                    float y = bottomEdge ? bottom : top;
                     RectF destination = new RectF(
-                            left - half, y - half, right + half, y + half);
+                            frameLeft, y - half, frameRight, y + half);
                     canvas.save();
                     canvas.clipRect(Math.min(x1, x2), y - half,
                             Math.max(x1, x2), y + half);
-                    canvas.drawBitmap(neoLithBarritaBitmap, null, destination, borderPaint);
+                    canvas.drawBitmap(edgeBitmap, null, destination, borderPaint);
                     canvas.restore();
                 } else {
-                    // Vertical edges use the same tiny PNG rotated once and
-                    // stretched down the complete side; clipping reveals only
-                    // the animated portion of that side.
-                    float x = (x1 + x2) * 0.5f;
+                    // Left/right: the 23-pixel axis points horizontally inward.
+                    boolean rightEdge = Math.abs(x1 - right) < Math.abs(x1 - left);
+                    Bitmap edgeBitmap = rightEdge
+                            ? neoLithBarritaRightBitmap : neoLithBarritaLeftBitmap;
+                    float x = rightEdge ? right : left;
                     RectF destination = new RectF(
-                            x - half, top - half, x + half, bottom + half);
+                            x - half, frameTop, x + half, frameBottom);
                     canvas.save();
                     canvas.clipRect(x - half, Math.min(y1, y2),
                             x + half, Math.max(y1, y2));
-                    canvas.drawBitmap(neoLithBarritaVerticalBitmap,
-                            null, destination, borderPaint);
+                    canvas.drawBitmap(edgeBitmap, null, destination, borderPaint);
                     canvas.restore();
                 }
             }
@@ -1031,13 +1043,36 @@ public final class MainActivity extends Activity {
                 throw new IllegalStateException("Could not decode NeoLith bar frame image.");
             }
         }
-        if (neoLithBarritaVerticalBitmap == null || neoLithBarritaVerticalBitmap.isRecycled()) {
-            android.graphics.Matrix rotation = new android.graphics.Matrix();
-            rotation.setRotate(90f);
-            neoLithBarritaVerticalBitmap = Bitmap.createBitmap(
+        // barrita.png is 23x1. Its 23-pixel axis is the frame thickness,
+        // not the length of an edge. Rotate it for top/bottom and mirror it
+        // for the two opposite sides so the long axis always points inward.
+        if (neoLithBarritaTopBitmap == null || neoLithBarritaTopBitmap.isRecycled()) {
+            android.graphics.Matrix matrix = new android.graphics.Matrix();
+            matrix.setRotate(90f); // outer top -> inner bottom
+            neoLithBarritaTopBitmap = Bitmap.createBitmap(
                     neoLithBarritaBitmap, 0, 0,
                     neoLithBarritaBitmap.getWidth(), neoLithBarritaBitmap.getHeight(),
-                    rotation, false);
+                    matrix, false);
+        }
+        if (neoLithBarritaBottomBitmap == null || neoLithBarritaBottomBitmap.isRecycled()) {
+            android.graphics.Matrix matrix = new android.graphics.Matrix();
+            matrix.setRotate(-90f); // outer bottom -> inner top
+            neoLithBarritaBottomBitmap = Bitmap.createBitmap(
+                    neoLithBarritaBitmap, 0, 0,
+                    neoLithBarritaBitmap.getWidth(), neoLithBarritaBitmap.getHeight(),
+                    matrix, false);
+        }
+        if (neoLithBarritaLeftBitmap == null || neoLithBarritaLeftBitmap.isRecycled()) {
+            // The original x-axis points from the outer left edge inward.
+            neoLithBarritaLeftBitmap = neoLithBarritaBitmap;
+        }
+        if (neoLithBarritaRightBitmap == null || neoLithBarritaRightBitmap.isRecycled()) {
+            android.graphics.Matrix matrix = new android.graphics.Matrix();
+            matrix.setScale(-1f, 1f); // outer right -> inner left
+            neoLithBarritaRightBitmap = Bitmap.createBitmap(
+                    neoLithBarritaBitmap, 0, 0,
+                    neoLithBarritaBitmap.getWidth(), neoLithBarritaBitmap.getHeight(),
+                    matrix, false);
         }
     }
 
@@ -1061,8 +1096,10 @@ public final class MainActivity extends Activity {
                 getResources().getDisplayMetrics().density,
                 transparentFill ? Color.TRANSPARENT : 0xb8050a28,
                 !transparentFill,
-                neoLithBarritaBitmap,
-                neoLithBarritaVerticalBitmap));
+                neoLithBarritaTopBitmap,
+                neoLithBarritaBottomBitmap,
+                neoLithBarritaLeftBitmap,
+                neoLithBarritaRightBitmap));
         window.setClipToPadding(false);
         window.setClipChildren(false);
 
