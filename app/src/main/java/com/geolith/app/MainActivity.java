@@ -998,36 +998,18 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout createNeoWindow(String title, boolean transparentFill) {
-        final float density = getResources().getDisplayMetrics().density;
-        final int borderDp = NeoLithWindowDrawable.BORDER_DP;
-        final int borderPx = Math.max(4, Math.round(borderDp * density));
-
         LinearLayout window = new LinearLayout(this);
         window.setOrientation(LinearLayout.VERTICAL);
-        // Content padding: left/right/bottom clear the border; top leaves room
-        // so the title can sit on the top border bar.
-        window.setPadding(borderPx + dp(4), borderPx + dp(2), borderPx + dp(4), borderPx + dp(4));
+        window.setPadding(dp(7), dp(5), dp(7), dp(6));
         window.setBackground(new NeoLithWindowDrawable(
-                density,
+                getResources().getDisplayMetrics().density,
                 transparentFill ? Color.TRANSPARENT : 0xb8050a28,
                 !transparentFill));
-        window.setClipToPadding(false);
-        window.setClipChildren(false);
 
-        // Title sits ON the top border (classic NeoRAGEx look).
-        // Negative top margin pulls it up so its vertical centre is on the bar.
         TextView heading = neoLabel(title, 12, true);
-        heading.setBackgroundColor(NeoLithWindowDrawable.BORDER_COLOR);
-        heading.setPadding(dp(8), dp(2), dp(8), dp(2));
-        heading.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
-        heading.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, borderPx + dp(4));
-        // Pull title up so it overlaps the top border bar
-        titleLp.topMargin = -(borderPx + dp(2));
-        titleLp.leftMargin = dp(6);
-        titleLp.bottomMargin = dp(4);
-        window.addView(heading, titleLp);
+        heading.setPadding(dp(5), dp(1), dp(5), dp(5));
+        window.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
         return window;
     }
 
