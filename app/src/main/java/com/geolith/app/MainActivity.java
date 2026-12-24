@@ -743,7 +743,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoGamesPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), 0, dp(14), dp(28));
+        page.setPadding(dp(14), dp(8), dp(14), dp(28));
 
         // NeoLith starts directly with the game-list window.
         neoGameListWindow = createNeoWindow("GAMELIST");
@@ -775,8 +775,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.61f);
-        // Start at the first physical pixel in NeoLith; decor insets are
-        // disabled for this theme so no status-bar-height gap is needed.
+        // Keep a small intentional top inset; fullscreen decor does not add one.
         gamesParams.bottomMargin = dp(8);
         page.addView(gamesWindow, gamesParams);
 
@@ -1015,7 +1014,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), 0, dp(14), dp(28));
+        page.setPadding(dp(14), dp(8), dp(14), dp(28));
 
         // OPTIONS starts directly at its menu, with no app header. The menu is
         // laid out like NeoRAGEx PC: plain centred text that turns yellow while
@@ -1036,7 +1035,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout.LayoutParams optionsParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.48f);
-        // Align OPTIONS with the top edge of the fullscreen NeoLith page.
+        // Leave a small top inset so OPTIONS does not touch the screen edge.
         optionsParams.bottomMargin = dp(8);
         page.addView(optionsWindow, optionsParams);
 
@@ -3261,16 +3260,30 @@ public final class MainActivity extends Activity {
         boolean converting = convertingRomSetIds.contains(game.setId);
         boolean selected = neoSelectedGame != null
                 && neoSelectedGame.setId.equals(game.setId);
-        TextView row = neoLabel(game.title, 14, selected || available);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setSingleLine(true);
-        row.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.setPadding(dp(7), dp(2), dp(5), dp(2));
-        row.setBackgroundColor(selected ? NEO_YELLOW : Color.TRANSPARENT);
-        row.setTextColor(selected ? Color.rgb(5, 8, 25)
-                : (available ? primaryText : Color.rgb(162, 161, 168)));
+
+        // The whole row remains a touch target, but the yellow selection only
+        // sits behind the ROM name instead of filling the list's full width.
+        FrameLayout row = new FrameLayout(this);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setContentDescription(game.title);
         row.setAlpha(converting ? 0.65f : 1f);
-        row.setMinHeight(dp(34));
+
+        TextView label = neoLabel(game.title, 14, selected || available);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setIncludeFontPadding(false);
+        // Tight selection inset: none on the left or bottom, 1 dp on top/right.
+        label.setPadding(0, dp(1), dp(1), 0);
+        label.setBackgroundColor(selected ? NEO_YELLOW : Color.TRANSPARENT);
+        label.setTextColor(selected ? Color.rgb(5, 8, 25)
+                : (available ? primaryText : Color.rgb(162, 161, 168)));
+        FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        row.addView(label, labelParams);
+
         row.setOnClickListener(view -> {
             if (selected) {
                 playNeoSound(NeoLithSynth.Kind.CLICK);
@@ -3306,9 +3319,10 @@ public final class MainActivity extends Activity {
             }
             return false;
         });
-        // NeoRAGEx PC has no separator lines between rows.
+        // NeoRAGEx PC has no separator lines between rows; use a slightly
+        // shorter row to bring consecutive ROM names closer together.
         romList.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
     }
 
     private File getConvertedFile(GameCatalogEntry game) {
