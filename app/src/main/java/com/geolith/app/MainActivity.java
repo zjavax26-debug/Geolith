@@ -719,9 +719,11 @@ public final class MainActivity extends Activity {
 
         neoFooter = buildNeoFooter();
         FrameLayout.LayoutParams footerParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(26), Gravity.BOTTOM | Gravity.START);
-        footerParams.leftMargin = dp(14);
-        footerParams.bottomMargin = dp(1);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        footerParams.leftMargin = dp(3);
+        footerParams.rightMargin = dp(3);
+        footerParams.bottomMargin = dp(3);
         neoRoot.addView(neoFooter, footerParams);
 
         setContentView(neoRoot);
@@ -743,7 +745,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoGamesPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(8), dp(14), dp(28));
+        page.setPadding(dp(3), dp(11), dp(3), dp(28));
 
         // NeoLith starts directly with the game-list window.
         neoGameListWindow = createNeoWindow("GAMELIST");
@@ -1014,7 +1016,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(14), dp(8), dp(14), dp(28));
+        page.setPadding(dp(3), dp(11), dp(3), dp(28));
 
         // OPTIONS starts directly at its menu, with no app header. The menu is
         // laid out like NeoRAGEx PC: plain centred text that turns yellow while
@@ -3319,10 +3321,12 @@ public final class MainActivity extends Activity {
             }
             return false;
         });
-        // NeoRAGEx PC has no separator lines between rows; use a slightly
-        // shorter row to bring consecutive ROM names closer together.
-        romList.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
+        // Keep a precise 13 dp blank gap after each ROM name. The yellow
+        // selection remains limited to the text itself and does not cover this gap.
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(13);
+        romList.addView(row, rowParams);
     }
 
     private File getConvertedFile(GameCatalogEntry game) {
