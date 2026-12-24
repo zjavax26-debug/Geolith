@@ -3,55 +3,54 @@ package com.geolith.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
-import android.media.SoundPool;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Log;
 
 import com.geolith.app.emu.GeolithActivity;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
-
 /**
- * Button sounds for the NeoLith theme (SoundPool, so playback is immediate and
- * presses can overlap).
+ * Procedural NeoLith menu sounds, written directly as PCM to an AudioTrack.
  *
- * <p>By default the sounds are synthesized by {@link NeoLithSynth}: nothing is
- * shipped in the APK. If the app contains a raw resource called
- * {@code neolith_click} (and optionally {@code neolith_tick}), that file is used
- * instead, so you can drop in your own sample without touching the code.
- *
- * <p>Sounds use the "sonification" usage, so Android mutes them in silent mode
- * and the user can turn them off from NeoLith's AUDIO OPTIONS menu.
+ * <p>No WAV files are generated or decoded. Playback runs on a dedicated
+ * background thread, uses the GAME audio usage (the system media-volume
+ * stream), and keeps the click/tick samples in memory.
  */
 final class NeoLithSounds {
+    private static final String TAG = "NeoLithSounds";
+
     static final String PREF_ENABLED = "neolith_menu_sounds_enabled";
     static final String PREF_VOLUME = "neolith_menu_sounds_volume";
 
-    private static final String SOUND_DIR = "neolith-sfx";
-    // Bump when NeoLithSynth changes so cached WAV files are regenerated.
-    private static final String SOUND_VERSION = "v1";
-
-    private final Context context;
     private final SharedPreferences preferences;
-    private SoundPool pool;
-    private int clickId;
-    private int tickId;
-    // Sample ids SoundPool has finished decoding. Filled from its own thread,
-    // possibly before load() has stored the ids above, hence a set of ids.
-    private final Set<Integer> ready = Collections.synchronizedSet(new HashSet<>());
+    private final short[] clickSamples;
+    private final short[] tickSamples;
+    private final HandlerThread audioThread;
+    private final Handler audioHandler;
+
+    private volatile AudioTrack audioTrack;
+    private volatile String outputStatus = "STARTING";
     private volatile boolean enabled;
     private volatile int volumePercent;
+    private volatile boolean released;
 
     NeoLithSounds(Context context) {
-        this.context = context.getApplicationContext();
-        this.preferences = this.context.getSharedPreferences(
+        Context appContext = context.getApplicationContext();
+        preferences = appContext.getSharedPreferences(
                 GeolithActivity.PREFS_NAME, Context.MODE_PRIVATE);
-        this.enabled = preferences.getBoolean(PREF_ENABLED, true);
-        this.volumePercent = preferences.getInt(PREF_VOLUME, 100);
-        load();
+        enabled = preferences.getBoolean(PREF_ENABLED, true);
+        volumePercent = preferences.getInt(PREF_VOLUME, 100);
+
+        // Render the very short samples once. They are reused for every tap.
+        clickSamples = NeoLithSynth.render(NeoLithSynth.Kind.CLICK, 1f);
+        tickSamples = NeoLithSynth.render(NeoLithSynth.Kind.TICK, 1f);
+
+        audioThread = new HandlerThread("NeoLith-AudioTrack");
+        audioThread.start();
+        audioHandler = new Handler(audioThread.getLooper());
+        audioHandler.post(this::initializeOutput);
     }
 
     boolean isEnabled() {
@@ -60,6 +59,15 @@ final class NeoLithSounds {
 
     int volumePercent() {
         return volumePercent;
+    }
+
+    String getOutputStatus() {
+        return outputStatus;
+    }
+
+    boolean isOutputReady() {
+        return audioTrack != null
+                && audioTrack.getState() == AudioTrack.STATE_INITIALIZED;
     }
 
     void setEnabled(boolean value) {
@@ -73,68 +81,117 @@ final class NeoLithSounds {
     }
 
     void play(NeoLithSynth.Kind kind) {
-        SoundPool current = pool;
-        if (current == null || !enabled || volumePercent <= 0) return;
-        float volume = volumePercent / 100f;
-        boolean clickReady = ready.contains(clickId);
-        if (kind == NeoLithSynth.Kind.TICK) {
-            if (ready.contains(tickId)) current.play(tickId, volume, volume, 1, 0, 1f);
-            else if (clickReady) current.play(clickId, volume * 0.6f, volume * 0.6f, 1, 0, 1f);
-        } else if (clickReady) {
-            current.play(clickId, volume, volume, 1, 0, 1f);
-        }
+        if (released || !enabled || volumePercent <= 0) return;
+
+        final short[] samples = kind == NeoLithSynth.Kind.TICK
+                ? tickSamples : clickSamples;
+        final float volume = volumePercent / 100f;
+
+        // AudioTrack writes can block while its small output buffer drains;
+        // never perform them on the Android UI thread.
+        audioHandler.post(() -> playOnAudioThread(samples, volume));
     }
 
     void release() {
-        SoundPool current = pool;
-        pool = null;
-        ready.clear();
-        if (current != null) current.release();
+        if (released) return;
+        released = true;
+        audioHandler.post(() -> {
+            AudioTrack current = audioTrack;
+            audioTrack = null;
+            if (current != null) {
+                try {
+                    if (current.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+                        current.pause();
+                    }
+                    current.flush();
+                } catch (RuntimeException exception) {
+                    Log.w(TAG, "Could not stop the audio output cleanly.", exception);
+                } finally {
+                    current.release();
+                }
+            }
+            outputStatus = "RELEASED";
+            audioThread.quitSafely();
+        });
     }
 
-    private void load() {
+    private void initializeOutput() {
+        AudioTrack created = null;
         try {
             AudioAttributes attributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    // Route SFX through the media/game volume, not the
+                    // device's optional touch/system-sounds volume.
+                    .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
-            SoundPool created = new SoundPool.Builder()
-                    .setMaxStreams(4)
-                    .setAudioAttributes(attributes)
+            AudioFormat format = new AudioFormat.Builder()
+                    .setSampleRate(NeoLithSynth.SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .build();
-            created.setOnLoadCompleteListener((soundPool, sampleId, status) -> {
-                if (status == 0) ready.add(sampleId);
-            });
-            pool = created;
 
-            clickId = loadSound(created, "neolith_click", NeoLithSynth.Kind.CLICK);
-            tickId = loadSound(created, "neolith_tick", NeoLithSynth.Kind.TICK);
-        } catch (RuntimeException | IOException exception) {
-            // Sounds are decoration: if anything fails the menu stays silent.
-            release();
+            int minimumBuffer = AudioTrack.getMinBufferSize(
+                    NeoLithSynth.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            if (minimumBuffer <= 0) {
+                throw new IllegalStateException(
+                        "AudioTrack.getMinBufferSize returned " + minimumBuffer);
+            }
+
+            created = new AudioTrack.Builder()
+                    .setAudioAttributes(attributes)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(Math.max(minimumBuffer, 4096))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build();
+
+            if (created.getState() != AudioTrack.STATE_INITIALIZED) {
+                throw new IllegalStateException(
+                        "AudioTrack state is " + created.getState());
+            }
+
+            audioTrack = created;
+            outputStatus = "READY (GAME/MEDIA VOLUME)";
+            Log.i(TAG, "Procedural PCM audio output initialized.");
+        } catch (RuntimeException exception) {
+            if (created != null) created.release();
+            audioTrack = null;
+            outputStatus = "UNAVAILABLE: " + exception.getClass().getSimpleName()
+                    + (exception.getMessage() == null ? "" : " - " + exception.getMessage());
+            Log.e(TAG, "Could not initialize NeoLith audio output.", exception);
         }
     }
 
-    private int loadSound(SoundPool target, String rawName, NeoLithSynth.Kind kind)
-            throws IOException {
-        int resourceId = context.getResources().getIdentifier(
-                rawName, "raw", context.getPackageName());
-        if (resourceId != 0) {
-            return target.load(context, resourceId, 1);
+    private void playOnAudioThread(short[] samples, float volume) {
+        AudioTrack current = audioTrack;
+        if (current == null || current.getState() != AudioTrack.STATE_INITIALIZED) {
+            Log.w(TAG, "Sound requested while audio output is not ready: " + outputStatus);
+            return;
         }
-        File directory = new File(context.getCacheDir(), SOUND_DIR);
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("Could not create " + directory);
-        }
-        File file = new File(directory, kind.name().toLowerCase(java.util.Locale.ROOT)
-                + "-" + SOUND_VERSION + ".wav");
-        if (!file.isFile() || file.length() < 64) {
-            byte[] wav = NeoLithSynth.toWav(NeoLithSynth.render(kind, 1f),
-                    NeoLithSynth.SAMPLE_RATE);
-            try (FileOutputStream output = new FileOutputStream(file)) {
-                output.write(wav);
+
+        try {
+            current.setVolume(volume);
+            if (current.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+                current.play();
             }
+
+            int offset = 0;
+            while (offset < samples.length) {
+                int written = current.write(
+                        samples, offset, samples.length - offset, AudioTrack.WRITE_BLOCKING);
+                if (written < 0) {
+                    throw new IllegalStateException("AudioTrack.write returned " + written);
+                }
+                if (written == 0) {
+                    throw new IllegalStateException("AudioTrack.write returned zero samples");
+                }
+                offset += written;
+            }
+        } catch (RuntimeException exception) {
+            outputStatus = "PLAYBACK ERROR: " + exception.getClass().getSimpleName()
+                    + (exception.getMessage() == null ? "" : " - " + exception.getMessage());
+            Log.e(TAG, "NeoLith PCM playback failed.", exception);
         }
-        return target.load(file.getAbsolutePath(), 1);
     }
 }
