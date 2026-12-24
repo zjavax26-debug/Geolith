@@ -47,7 +47,7 @@ There is no DAT import step: the supported game catalog and its conversion recip
 
 ## Interface themes
 
-The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoLith** theme (inspired by NeoRAGEx PC) now has GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews, a panning WebP background, a one-time first-page startup animation, transparent preview panel, bitmap-style Pixel Operator Mono text and a classic arrow/drag scrollbar. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay/TAS logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
+The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoLith** theme (inspired by NeoRAGEx PC) now has GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews, a panning WebP background, a one-time first-page startup animation that follows the NeoRAGEx PC frame-drawing order (tap to skip), PC-style OPTIONS menu with sub-menus, procedural button sounds (can be switched off or replaced by your own `res/raw/neolith_click.wav`), transparent preview panel, bitmap-style Pixel Operator Mono text and a classic arrow/drag scrollbar. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay/TAS logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
 
 ## Replay
 

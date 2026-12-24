@@ -8,7 +8,9 @@ This document records the agreed design for a third Geolith presentation theme i
 
 - **Phase 1 — implemented:** main THEME selector (Default / NeoRAGEx), NeoRAGEx setup dialog, separate Default-only Skin and Mode menu entries, validation and persistent SAF read permissions for the preview ZIP and background WebP.
 - **Phase 2 — implemented in code:** separate full-screen GAMES and OPTIONS pages; horizontal swipe/page navigation; catalog rows reuse Geolith's actual conversion and launch flow; preview image is loaded on demand from the ZIP by exact set ID, supporting WebP and PNG; background WebP is decoded to a screen-appropriate bitmap; OPTIONS exposes the existing MVS/AES, ROM folder, Replays, Rewind/TAS and theme-file controls; EVENTS records current session actions.
-- **Startup window animation — implemented in code:** a single Canvas/ValueAnimator intro traces the GAMELIST and PREVIEW frames on the first NeoRAGEx page only when the app process starts with NeoRAGEx selected. It does not animate OPTIONS or page transitions. It runs once and stops.
+- **Startup window animation — implemented in code:** a single Canvas/ValueAnimator intro traces the GAMELIST and PREVIEW frames on the first NeoRAGEx page only when the app process starts with NeoRAGEx selected. It does not animate OPTIONS or page transitions. It runs once and stops. Its path and timing were re-measured from a screen recording of NeoRAGEx PC (see section 3) and live in `NeoLithIntro`.
+- **PC-style OPTIONS menu, buttons and window frames — implemented in code:** plain centred menu text with sub-menus and `BACK TO MAIN` (`NeoLithMenu`), flat blue LAUNCH/IMPORT/EXIT buttons (`NeoLithButtonDrawable`), square #0301EA frames over a dark panel with a faint grid (`NeoLithWindowDrawable`).
+- **Menu sounds — implemented in code:** synthesized at run time (`NeoLithSynth`, `NeoLithSounds`), see section 3.1.
 - **Still pending:** real-device checks for layout, gesture behavior, preview ZIP compatibility, background sizing and animation timing.
 
 ## 1. Theme selection and ownership
@@ -70,16 +72,42 @@ The first page is the visual entry point. The second page is a separate page, no
 
 ## 3. Window opening animation
 
-The NeoLith-style window animation runs **only when the app starts**, and **only on the GAMES page** (GAMELIST and PREVIEW).
+The NeoLith-style window animation runs **only when the app starts**, and **only on the GAMES page** (GAMELIST and PREVIEW). Tapping the screen skips it.
 
-Sequence:
-1. The two blue window borders draw from their lower edges, travel around the sides and close across the top.
-2. The inside of each window fades in as a dark, slightly transparent panel.
-3. The catalog and preview content appear after the window frames have formed.
+It copies what NeoRAGEx PC does, measured frame by frame from a screen recording (all four PC windows share the same progress value and finish within about 0.2 s of the model):
 
-The animation must not run on the OPTIONS page, when moving between GAMES and OPTIONS, when returning to GAMES, or when opening menus/submenus. It plays once per normal app launch, not continuously.
+1. Each window draws its blue frame as **one continuous line, all windows at once, at constant speed, taking about 2.7 s**.
+2. The line starts in the **lower-left corner**, runs **right along the bottom edge**, **up the right edge**, **back left along the top edge** and **down the left edge**, closing where it started. (It does *not* start by climbing the left edge.)
+3. While the frame is being drawn the window is empty: no dark panel, no content. The window title (GAMELIST, PREVIEW) appears as soon as its top edge is complete.
+4. About 0.58 s after the frames close, the dark panels, the list, the preview, the buttons and the text appear together (a 120 ms cross-fade on a phone).
 
-Use lightweight Android drawing/animation primitives. The border should be drawn procedurally (for example, with a custom Canvas View and a short ValueAnimator), not as a video, GIF, sprite sheet or a large sequence of image files. Stop all animation work when the intro finishes.
+The geometry and timings are in `NeoLithIntro` (pure Java, unit-tested against the measured PC timings); `MainActivity` only draws them. The animation must not run on the OPTIONS page, when moving between GAMES and OPTIONS, when returning to GAMES, or when opening menus/submenus. It plays once per normal app launch, not continuously.
+
+Use lightweight Android drawing/animation primitives. The border is drawn procedurally by a custom Canvas View and a single ValueAnimator, not as a video, GIF, sprite sheet or image sequence. All animation work stops when the intro finishes.
+
+### 3.1 Menu sounds
+
+NeoRAGEx PC plays one short sound when a button is pressed: a very short bright "tick" and, about 30 ms later, a softer "tock" around 3 kHz (70 ms in total). NeoLith reproduces it **without bundling the original audio**:
+
+- `NeoLithSynth` computes the sound from a handful of numbers (deterministic noise, a 3.05 kHz and a 1.9 kHz decaying tone). It was tuned so its energy envelope and spectral centroid (about 4.3 kHz) match the recording; a unit test guards those properties.
+- `NeoLithSounds` writes it once as a tiny WAV in the cache folder and plays it with `SoundPool` (immediate, overlapping presses allowed, "sonification" usage so Android mutes it in silent mode).
+- Where it plays: menu entries, LAUNCH / IMPORT / EXIT, tapping the already selected game (CLICK); selecting another game and the scrollbar arrows (softer TICK).
+- OPTIONS > AUDIO OPTIONS has `SOUNDS < ON/OFF >` and `VOLUME < 25 / 50 / 75 / 100% >`.
+- To use your own sample instead, add `res/raw/neolith_click.wav` (and optionally `neolith_tick.wav`); they take priority over the synthesized sound.
+
+### 3.2 OPTIONS menu structure
+
+```
+OPTIONS
+  CONTROLS         -> PLAYER CONTROLS (info), REWIND < ON/OFF >, TAS BUTTONS < ON/OFF >, BACK TO MAIN
+  DIRECTORIES      -> ROM folder picker
+  AUDIO OPTIONS    -> SOUNDS < ON/OFF >, VOLUME < n% >, BACK TO MAIN
+  MACHINE SETTINGS -> MVS / AES
+  REPLAY & TAS     -> Replay library
+  MISC OPTIONS     -> THEME FILES, CHANGE THEME, BACK TO MAIN
+```
+
+Entries are plain centred text that turns yellow (#F1FA15) while pressed, with a grey disabled state. Sub-menus show their own title at the top, as on PC. `NeoLithMenu` holds the structure; `MainActivity.onNeoMenuEntry` decides what each entry does, so no Geolith behaviour is duplicated.
 
 ## 4. Preview ZIP: recommended format and naming
 
