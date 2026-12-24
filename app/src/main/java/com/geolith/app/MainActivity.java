@@ -729,6 +729,13 @@ public final class MainActivity extends Activity {
         setContentView(neoRoot);
         neoRoot.post(this::applySystemBarColors);
         neoSounds = new NeoLithSounds(this);
+        // Report the actual audio-output initialization result in EVENTS so a
+        // silent device can be diagnosed without needing Logcat.
+        neoRoot.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed() && neoSounds != null) {
+                addNeoEvent("Audio output: " + neoSounds.getOutputStatus());
+            }
+        }, 700L);
         renderNeoMenu();
         startNeoLogCapture();
         prepareNeoPreviewCacheAsync(getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI));
