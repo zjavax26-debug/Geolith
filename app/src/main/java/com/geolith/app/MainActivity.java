@@ -615,7 +615,7 @@ public final class MainActivity extends Activity {
         neoPreviewsStatus.setPadding(dp(4), dp(5), dp(4), dp(12));
         content.addView(neoPreviewsStatus);
 
-        Button backgroundButton = createButton("SELECT BACKGROUND WEBP", false);
+        Button backgroundButton = createButton("SELECT BACKGROUND IMAGE", false);
         content.addView(backgroundButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         neoBackgroundStatus = new TextView(this);
@@ -650,7 +650,7 @@ public final class MainActivity extends Activity {
             Uri previews = getSavedNeoThemeAsset(PREF_NEO_PREVIEWS_URI);
             Uri background = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
             if (previews == null || background == null) {
-                Toast.makeText(this, "Select both the previews ZIP and background WebP.",
+                Toast.makeText(this, "Select the previews ZIP and a PNG or WebP background.",
                         Toast.LENGTH_LONG).show();
                 return;
             }
@@ -1579,6 +1579,7 @@ public final class MainActivity extends Activity {
 
     private void loadNeoRagexBackground() {
         Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
+        File storedBackground = getSavedNeoBackgroundFile(uri);
         long request = ++neoBackgroundRequestId;
         if (uri == null) {
             if (neoBackgroundImage != null) neoBackgroundImage.setBitmap(null);
@@ -1588,7 +1589,14 @@ public final class MainActivity extends Activity {
             Bitmap bitmap = null;
             String error = null;
             try {
-                bitmap = decodeSampledBitmap(uri, 1400, 2200);
+                // New selections load only from app-private storage. The URI
+                // fallback keeps wallpapers chosen by older app versions working.
+                bitmap = storedBackground != null
+                        ? decodeNeoBackgroundFile(storedBackground, 1400, 2200)
+                        : decodeSampledBitmap(uri, 1400, 2200);
+                if (bitmap == null) {
+                    throw new IOException("The saved wallpaper could not be decoded.");
+                }
             } catch (Exception exception) {
                 error = exception.getMessage();
             }
@@ -1602,9 +1610,12 @@ public final class MainActivity extends Activity {
                 }
                 if (result != null) {
                     neoBackgroundImage.setBitmap(result);
-                    addNeoEvent("Background loaded");
+                    addNeoEvent(storedBackground != null
+                            ? "Background loaded from app storage"
+                            : "Background loaded");
                 } else {
-                    addNeoEvent("Background could not load: " + (loadError == null ? "unknown error" : loadError));
+                    addNeoEvent("Background could not load: "
+                            + (loadError == null ? "unknown error" : loadError));
                 }
             });
         }, "Geolith-Neo-background");
@@ -2262,7 +2273,11 @@ public final class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(requestCode == REQUEST_SELECT_NEO_PREVIEWS
-                ? "application/zip" : "image/webp");
+                ? "application/zip" : "image/*");
+        if (requestCode == REQUEST_SELECT_NEO_BACKGROUND) {
+            intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                    new String[] {"image/png", "image/webp"});
+        }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try {
@@ -2292,8 +2307,11 @@ public final class MainActivity extends Activity {
         }
         if (neoBackgroundStatus != null) {
             Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
-            neoBackgroundStatus.setText(uri == null ? "No WebP selected"
-                    : getDocumentDisplayName(uri));
+            File storedBackground = getSavedNeoBackgroundFile(uri);
+            neoBackgroundStatus.setText(uri == null ? "No background selected"
+                    : (storedBackground != null
+                            ? "Stored in app • " + storedBackground.getName()
+                            : getDocumentDisplayName(uri)));
         }
     }
 
@@ -2319,45 +2337,51 @@ public final class MainActivity extends Activity {
     private void saveNeoThemeAsset(Uri uri, int grantedFlags, int requestCode)
             throws IOException {
         if (uri == null) throw new IOException("Android returned an empty file location.");
-        String displayName = getDocumentDisplayName(uri);
-        String lowerName = displayName.toLowerCase(Locale.ROOT);
-        String mimeType = getContentResolver().getType(uri);
+
         String preferenceKey;
+        Uri savedUri;
         if (requestCode == REQUEST_SELECT_NEO_PREVIEWS) {
+            String displayName = getDocumentDisplayName(uri);
+            String lowerName = displayName.toLowerCase(Locale.ROOT);
+            String mimeType = getContentResolver().getType(uri);
             boolean zipName = lowerName.endsWith(".zip");
-            boolean zipMime = mimeType != null && mimeType.toLowerCase(Locale.ROOT).contains("zip");
+            boolean zipMime = mimeType != null
+                    && mimeType.toLowerCase(Locale.ROOT).contains("zip");
             if (!zipName && !zipMime) {
                 throw new IOException("Choose a ZIP file containing the game previews.");
             }
             validatePreviewZip(uri);
-            preferenceKey = PREF_NEO_PREVIEWS_URI;
-        } else {
-            boolean webpName = lowerName.endsWith(".webp");
-            boolean webpMime = "image/webp".equalsIgnoreCase(mimeType);
-            if (!webpName && !webpMime) {
-                throw new IOException("Choose a WebP image for the NeoLith background.");
-            }
-            validateWebpImage(uri);
-            preferenceKey = PREF_NEO_BACKGROUND_URI;
-        }
 
-        int persistableFlags = grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (persistableFlags == 0) {
-            throw new IOException("Android did not grant persistent read access to this file.");
+            int persistableFlags = grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if (persistableFlags == 0) {
+                throw new IOException("Android did not grant persistent read access to the previews ZIP.");
+            }
+            getContentResolver().takePersistableUriPermission(uri, persistableFlags);
+            preferenceKey = PREF_NEO_PREVIEWS_URI;
+            savedUri = uri;
+        } else {
+            // Copy the selected image into app-private storage immediately.
+            // The app will not depend on the external provider URI at startup.
+            File storedBackground = copyNeoBackgroundToAppStorage(uri);
+            preferenceKey = PREF_NEO_BACKGROUND_URI;
+            savedUri = Uri.fromFile(storedBackground);
         }
-        getContentResolver().takePersistableUriPermission(uri, persistableFlags);
 
         Uri previous = getSavedNeoThemeAsset(preferenceKey);
         getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .edit().putString(preferenceKey, uri.toString()).apply();
+                .edit().putString(preferenceKey, savedUri.toString()).apply();
+
         if (requestCode == REQUEST_SELECT_NEO_PREVIEWS) {
-            prepareNeoPreviewCacheAsync(uri);
+            prepareNeoPreviewCacheAsync(savedUri);
         }
-        if (previous != null && !previous.equals(uri)) {
+        // Older app versions stored a provider URI for the wallpaper. Release
+        // that grant now that the replacement is safely inside app storage.
+        if (previous != null && !previous.equals(savedUri)
+                && "content".equalsIgnoreCase(previous.getScheme())) {
             try {
                 getContentResolver().releasePersistableUriPermission(previous,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
+            } catch (SecurityException | IllegalArgumentException ignored) {
             }
         }
     }
@@ -2375,7 +2399,51 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void validateWebpImage(Uri uri) throws IOException {
+    /**
+     * Copies a selected PNG or WebP wallpaper to private app storage and
+     * atomically replaces the previous cached wallpaper.
+     */
+    private File copyNeoBackgroundToAppStorage(Uri sourceUri) throws IOException {
+        String extension = validateNeoBackgroundImage(sourceUri);
+        File directory = new File(getFilesDir(), "neolith-theme");
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            throw new IOException("Could not create the NeoLith wallpaper folder.");
+        }
+
+        File temporary = new File(directory, "background-" + System.nanoTime() + ".tmp");
+        File destination = new File(directory, "background." + extension);
+        try (InputStream input = getContentResolver().openInputStream(sourceUri);
+             OutputStream output = new BufferedOutputStream(new FileOutputStream(temporary))) {
+            if (input == null) throw new IOException("Could not reopen the selected wallpaper.");
+            byte[] buffer = new byte[16 * 1024];
+            int amount;
+            while ((amount = input.read(buffer)) != -1) {
+                output.write(buffer, 0, amount);
+            }
+            output.flush();
+
+            validateNeoBackgroundImageFile(temporary);
+            try {
+                Files.move(temporary.toPath(), destination.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary.toPath(), destination.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            File otherFormat = new File(directory,
+                    "background." + ("png".equals(extension) ? "webp" : "png"));
+            if (otherFormat.exists()) otherFormat.delete();
+            return destination;
+        } catch (IOException | RuntimeException exception) {
+            temporary.delete();
+            if (exception instanceof IOException) throw (IOException) exception;
+            throw new IOException("Could not store the NeoLith wallpaper.", exception);
+        }
+    }
+
+    /** Returns the detected file extension after checking the real image signature. */
+    private String validateNeoBackgroundImage(Uri uri) throws IOException {
         byte[] header = new byte[12];
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("Could not open the background image.");
@@ -2386,10 +2454,16 @@ public final class MainActivity extends Activity {
                 offset += amount;
             }
         }
-        if (header[0] != 'R' || header[1] != 'I' || header[2] != 'F'
-                || header[3] != 'F' || header[8] != 'W' || header[9] != 'E'
-                || header[10] != 'B' || header[11] != 'P') {
-            throw new IOException("The selected background is not a valid WebP image.");
+        boolean png = (header[0] & 0xff) == 0x89
+                && header[1] == 'P' && header[2] == 'N' && header[3] == 'G'
+                && header[4] == 0x0d && header[5] == 0x0a
+                && header[6] == 0x1a && header[7] == 0x0a;
+        boolean webp = header[0] == 'R' && header[1] == 'I'
+                && header[2] == 'F' && header[3] == 'F'
+                && header[8] == 'W' && header[9] == 'E'
+                && header[10] == 'B' && header[11] == 'P';
+        if (!png && !webp) {
+            throw new IOException("Choose a valid PNG or WebP image for the NeoLith background.");
         }
 
         android.graphics.BitmapFactory.Options bounds =
@@ -2400,8 +2474,50 @@ public final class MainActivity extends Activity {
             android.graphics.BitmapFactory.decodeStream(input, null, bounds);
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw new IOException("The selected WebP image could not be decoded.");
+            throw new IOException("The selected background image could not be decoded.");
         }
+        return png ? "png" : "webp";
+    }
+
+    private void validateNeoBackgroundImageFile(File file) throws IOException {
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IOException("The copied background image could not be decoded.");
+        }
+    }
+
+    private File getSavedNeoBackgroundFile(Uri uri) {
+        if (uri == null || !"file".equalsIgnoreCase(uri.getScheme())
+                || uri.getPath() == null) return null;
+        try {
+            File candidate = new File(uri.getPath()).getCanonicalFile();
+            File directory = new File(getFilesDir(), "neolith-theme").getCanonicalFile();
+            String directoryPath = directory.getPath() + File.separator;
+            if (!candidate.getPath().startsWith(directoryPath) || !candidate.isFile()) {
+                return null;
+            }
+            return candidate;
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    /** Decodes a local PNG/WebP wallpaper while preserving PNG transparency. */
+    private Bitmap decodeNeoBackgroundFile(File file, int maxWidth, int maxHeight) {
+        if (file == null || !file.isFile()) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = calculateInSampleSize(
+                bounds.outWidth, bounds.outHeight, maxWidth, maxHeight);
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
     }
 
 
@@ -3642,7 +3758,7 @@ public final class MainActivity extends Activity {
                                 ? "Preview archive changed" : "Background changed");
                     }
                     Toast.makeText(this, requestCode == REQUEST_SELECT_NEO_PREVIEWS
-                            ? "Previews ZIP saved." : "Background WebP saved.",
+                            ? "Previews ZIP saved." : "Background image saved in app storage.",
                             Toast.LENGTH_SHORT).show();
                 } catch (Exception exception) {
                     Toast.makeText(this, "Could not use the selected file: "
