@@ -2412,15 +2412,17 @@ public final class MainActivity extends Activity {
 
         File temporary = new File(directory, "background-" + System.nanoTime() + ".tmp");
         File destination = new File(directory, "background." + extension);
-        try (InputStream input = getContentResolver().openInputStream(sourceUri);
-             OutputStream output = new BufferedOutputStream(new FileOutputStream(temporary))) {
-            if (input == null) throw new IOException("Could not reopen the selected wallpaper.");
-            byte[] buffer = new byte[16 * 1024];
-            int amount;
-            while ((amount = input.read(buffer)) != -1) {
-                output.write(buffer, 0, amount);
+        try {
+            try (InputStream input = getContentResolver().openInputStream(sourceUri);
+                 OutputStream output = new BufferedOutputStream(new FileOutputStream(temporary))) {
+                if (input == null) throw new IOException("Could not reopen the selected wallpaper.");
+                byte[] buffer = new byte[16 * 1024];
+                int amount;
+                while ((amount = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, amount);
+                }
+                output.flush();
             }
-            output.flush();
 
             validateNeoBackgroundImageFile(temporary);
             try {
