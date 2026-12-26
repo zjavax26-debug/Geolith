@@ -117,6 +117,7 @@ final class NeoLithSounds {
 
     private void load(Context context) {
         SoundPool created = null;
+        outputStatus = "LOADING IMPORTED MENU SOUND";
         try {
             AudioAttributes attributes = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
@@ -141,7 +142,6 @@ final class NeoLithSounds {
                 if (earlySampleId == loadedId) pendingStatus = earlyLoadStatus;
                 earlySampleId = 0;
             }
-            outputStatus = "LOADING IMPORTED MENU SOUND";
             if (pendingStatus != Integer.MIN_VALUE) {
                 finishSampleLoad(loadedId, pendingStatus);
             }
