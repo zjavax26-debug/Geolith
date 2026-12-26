@@ -1588,11 +1588,32 @@ public final class MainActivity extends Activity {
         Thread worker = new Thread(() -> {
             Bitmap bitmap = null;
             String error = null;
+            boolean loadedFromAppStorage = storedBackground != null;
             try {
-                // New selections load only from app-private storage. The URI
-                // fallback keeps wallpapers chosen by older app versions working.
-                bitmap = storedBackground != null
-                        ? decodeNeoBackgroundFile(storedBackground, 1400, 2200)
+                File localWallpaper = storedBackground;
+                // Migrate wallpapers selected by older versions. New selections
+                // already save the image under files/neolith-theme.
+                if (localWallpaper == null
+                        && "content".equalsIgnoreCase(uri.getScheme())) {
+                    try {
+                        localWallpaper = copyNeoBackgroundToAppStorage(uri);
+                        Uri localUri = Uri.fromFile(localWallpaper);
+                        getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
+                                .edit().putString(PREF_NEO_BACKGROUND_URI,
+                                        localUri.toString()).apply();
+                        try {
+                            getContentResolver().releasePersistableUriPermission(uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        } catch (SecurityException | IllegalArgumentException ignored) {
+                        }
+                    } catch (IOException migrationError) {
+                        Log.w("NeoLith", "Could not migrate the old wallpaper to app storage.",
+                                migrationError);
+                    }
+                }
+                loadedFromAppStorage = localWallpaper != null;
+                bitmap = loadedFromAppStorage
+                        ? decodeNeoBackgroundFile(localWallpaper, 1400, 2200)
                         : decodeSampledBitmap(uri, 1400, 2200);
                 if (bitmap == null) {
                     throw new IOException("The saved wallpaper could not be decoded.");
@@ -1602,6 +1623,7 @@ public final class MainActivity extends Activity {
             }
             Bitmap result = bitmap;
             String loadError = error;
+            boolean fromAppStorage = loadedFromAppStorage;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || request != neoBackgroundRequestId
                         || neoBackgroundImage == null) {
@@ -1610,7 +1632,7 @@ public final class MainActivity extends Activity {
                 }
                 if (result != null) {
                     neoBackgroundImage.setBitmap(result);
-                    addNeoEvent(storedBackground != null
+                    addNeoEvent(fromAppStorage
                             ? "Background loaded from app storage"
                             : "Background loaded");
                 } else {
