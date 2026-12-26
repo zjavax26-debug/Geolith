@@ -2436,6 +2436,7 @@ public final class MainActivity extends Activity {
             // Copy the selected image into app-private storage immediately.
             // The app will not depend on the external provider URI at startup.
             File storedBackground = copyNeoBackgroundToAppStorage(uri);
+            invalidateNeoBackgroundBitmapForReplacement();
             preferenceKey = PREF_NEO_BACKGROUND_URI;
             savedUri = Uri.fromFile(storedBackground);
         }
@@ -2561,6 +2562,22 @@ public final class MainActivity extends Activity {
         android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw new IOException("The copied background image could not be decoded.");
+        }
+    }
+
+    /**
+     * Forces the next wallpaper load to decode a replaced local file even when
+     * the URI remains the same (for example, replacing background.webp by
+     * selecting another WebP image).
+     */
+    private void invalidateNeoBackgroundBitmapForReplacement() {
+        synchronized (this) {
+            ++neoBackgroundRequestId;
+            neoBackgroundLoadInProgress = false;
+            neoBackgroundRequestedUri = null;
+            neoBackgroundLoadedUri = null;
+            // Keep the currently displayed bitmap until the replacement has
+            // decoded; NeoLithBackgroundView recycles it when the new one wins.
         }
     }
 
