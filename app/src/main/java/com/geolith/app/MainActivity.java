@@ -143,6 +143,10 @@ public final class MainActivity extends Activity {
     private ValueAnimator neoIntroAnimator;
     private NeoRagexPager neoPager;
     private NeoLithSounds neoSounds;
+    private Bitmap neoBackgroundBitmap;
+    private String neoBackgroundLoadedUri;
+    private String neoBackgroundRequestedUri;
+    private boolean neoBackgroundLoadInProgress;
     private final NeoLithMenu neoMenu = new NeoLithMenu();
     private TextView neoMenuTitle;
     private LinearLayout neoMenuItems;
@@ -686,12 +690,6 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        View scrim = new View(this);
-        scrim.setBackgroundColor(0xb800061f);
-        neoRoot.addView(scrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-
         neoPager = new NeoRagexPager(this);
         neoPager.setFillViewport(true);
         neoPager.setHorizontalScrollBarEnabled(false);
@@ -726,6 +724,16 @@ public final class MainActivity extends Activity {
         footerParams.bottomMargin = dp(3);
         neoRoot.addView(neoFooter, footerParams);
 
+        int footerWidth = Math.max(dp(1), pageWidth - dp(6));
+        neoFooter.measure(
+                View.MeasureSpec.makeMeasureSpec(footerWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        // Preview keeps its existing 1dp bottom margin. footerHeight + 4dp of
+        // page padding therefore leaves exactly 2dp above the footer text.
+        int pageBottomPadding = neoFooter.getMeasuredHeight() + dp(4);
+        neoGamesPage.setPadding(dp(3), dp(11), dp(3), pageBottomPadding);
+        optionsPage.setPadding(dp(3), dp(11), dp(3), pageBottomPadding);
+
         setContentView(neoRoot);
         neoRoot.post(this::applySystemBarColors);
         neoSounds = new NeoLithSounds(this);
@@ -752,7 +760,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoGamesPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(3), dp(11), dp(3), dp(28));
+        page.setPadding(dp(3), dp(11), dp(3), 0);
 
         // NeoLith starts directly with the game-list window.
         neoGameListWindow = createNeoWindow("GAMELIST");
@@ -770,6 +778,8 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout listViewport = new FrameLayout(this);
+        listViewport.setClipChildren(false);
+        listViewport.setClipToPadding(false);
         FrameLayout.LayoutParams listScrollParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
@@ -780,12 +790,16 @@ public final class MainActivity extends Activity {
                 dp(22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
         listViewport.addView(neoRagexScrollBar, quickScrollParams);
         neoRagexScrollBar.bind(romListScroll);
-        gamesWindow.addView(listViewport, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams viewportParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        // The normal content edge sits 22dp inside the outside frame. Extend
+        // 20dp so the fast-scroll bar rests 2dp from the frame's right edge.
+        viewportParams.rightMargin = -dp(20);
+        gamesWindow.addView(listViewport, viewportParams);
         LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.61f);
-        // Keep a small intentional top inset; fullscreen decor does not add one.
-        gamesParams.bottomMargin = dp(8);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(510));
+        // Top edge 11dp + 510dp height = bottom edge at y=521dp.
+        gamesParams.bottomMargin = dp(9);
         page.addView(gamesWindow, gamesParams);
 
         neoPreviewWindow = createNeoWindow("PREVIEW", true);
@@ -1023,7 +1037,7 @@ public final class MainActivity extends Activity {
     private LinearLayout buildNeoOptionsPage(int pageWidth) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(3), dp(11), dp(3), dp(28));
+        page.setPadding(dp(3), dp(11), dp(3), 0);
 
         // OPTIONS starts directly at its menu, with no app header. The menu is
         // laid out like NeoRAGEx PC: plain centred text that turns yellow while
@@ -1153,7 +1167,7 @@ public final class MainActivity extends Activity {
                 borderPx + dp(4), borderPx + dp(4));
         window.setBackground(new NeoLithWindowDrawable(
                 getResources().getDisplayMetrics().density,
-                transparentFill ? Color.TRANSPARENT : 0xb8050a28,
+                0xb800061f,
                 !transparentFill,
                 neoLithBarritaTopBitmap,
                 neoLithBarritaBottomBitmap,
@@ -1580,15 +1594,40 @@ public final class MainActivity extends Activity {
     private void loadNeoRagexBackground() {
         Uri uri = getSavedNeoThemeAsset(PREF_NEO_BACKGROUND_URI);
         File storedBackground = getSavedNeoBackgroundFile(uri);
-        long request = ++neoBackgroundRequestId;
-        if (uri == null) {
-            if (neoBackgroundImage != null) neoBackgroundImage.setBitmap(null);
-            return;
+        final String requestedKey = uri == null ? null : uri.toString();
+        final long request;
+
+        synchronized (this) {
+            if (uri == null) {
+                ++neoBackgroundRequestId;
+                neoBackgroundLoadInProgress = false;
+                neoBackgroundRequestedUri = null;
+                neoBackgroundLoadedUri = null;
+                neoBackgroundBitmap = null;
+                if (neoBackgroundImage != null) neoBackgroundImage.setBitmap(null);
+                return;
+            }
+
+            // Keep the decoded bitmap alive while the activity remains alive.
+            // Minimizing/resuming will not reopen and decode the same app file.
+            if (neoBackgroundBitmap != null && !neoBackgroundBitmap.isRecycled()
+                    && requestedKey.equals(neoBackgroundLoadedUri)) {
+                return;
+            }
+            if (neoBackgroundLoadInProgress
+                    && requestedKey.equals(neoBackgroundRequestedUri)) {
+                return;
+            }
+            request = ++neoBackgroundRequestId;
+            neoBackgroundLoadInProgress = true;
+            neoBackgroundRequestedUri = requestedKey;
         }
+
         Thread worker = new Thread(() -> {
             Bitmap bitmap = null;
             String error = null;
             boolean loadedFromAppStorage = storedBackground != null;
+            String loadedKey = requestedKey;
             try {
                 File localWallpaper = storedBackground;
                 // Migrate wallpapers selected by older versions. New selections
@@ -1598,6 +1637,7 @@ public final class MainActivity extends Activity {
                     try {
                         localWallpaper = copyNeoBackgroundToAppStorage(uri);
                         Uri localUri = Uri.fromFile(localWallpaper);
+                        loadedKey = localUri.toString();
                         getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                                 .edit().putString(PREF_NEO_BACKGROUND_URI,
                                         localUri.toString()).apply();
@@ -1621,23 +1661,34 @@ public final class MainActivity extends Activity {
             } catch (Exception exception) {
                 error = exception.getMessage();
             }
+
             Bitmap result = bitmap;
             String loadError = error;
             boolean fromAppStorage = loadedFromAppStorage;
+            String completedKey = loadedKey;
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || request != neoBackgroundRequestId
-                        || neoBackgroundImage == null) {
-                    if (result != null && !result.isRecycled()) result.recycle();
-                    return;
-                }
-                if (result != null) {
-                    neoBackgroundImage.setBitmap(result);
-                    addNeoEvent(fromAppStorage
-                            ? "Background loaded from app storage"
-                            : "Background loaded");
-                } else {
-                    addNeoEvent("Background could not load: "
-                            + (loadError == null ? "unknown error" : loadError));
+                synchronized (MainActivity.this) {
+                    if (request != neoBackgroundRequestId) {
+                        if (result != null && !result.isRecycled()) result.recycle();
+                        return;
+                    }
+                    neoBackgroundLoadInProgress = false;
+                    neoBackgroundRequestedUri = null;
+                    if (isFinishing() || isDestroyed() || neoBackgroundImage == null) {
+                        if (result != null && !result.isRecycled()) result.recycle();
+                        return;
+                    }
+                    if (result != null) {
+                        neoBackgroundBitmap = result;
+                        neoBackgroundLoadedUri = completedKey;
+                        neoBackgroundImage.setBitmap(result);
+                        addNeoEvent(fromAppStorage
+                                ? "Background loaded from app storage"
+                                : "Background loaded");
+                    } else {
+                        addNeoEvent("Background could not load: "
+                                + (loadError == null ? "unknown error" : loadError));
+                    }
                 }
             });
         }, "Geolith-Neo-background");
@@ -2626,7 +2677,8 @@ public final class MainActivity extends Activity {
         if (romList != null && !folderPickerInProgress) {
             refreshRomLibrary();
         }
-        if ("neoragex".equals(selectedMainTheme) && neoBackgroundImage != null) {
+        if ("neoragex".equals(selectedMainTheme) && neoBackgroundImage != null
+                && (neoBackgroundBitmap == null || neoBackgroundBitmap.isRecycled())) {
             loadNeoRagexBackground();
         }
     }
@@ -3969,6 +4021,10 @@ public final class MainActivity extends Activity {
             neoBackgroundImage.setBitmap(null);
             neoBackgroundImage = null;
         }
+        neoBackgroundBitmap = null;
+        neoBackgroundLoadedUri = null;
+        neoBackgroundRequestedUri = null;
+        neoBackgroundLoadInProgress = false;
         if (neoPreviewImage != null) {
             if (neoPreviewImage.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
                 Bitmap preview = ((android.graphics.drawable.BitmapDrawable)
