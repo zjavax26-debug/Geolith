@@ -1,0 +1,88 @@
+package com.geolith.app.touch;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import com.geolith.app.combo.ComboSequence;
+
+import org.junit.Test;
+
+public class TouchControlsLogicTest {
+    @Test
+    public void stickReportsEightDirectionsOutsideTheDeadZone() {
+        assertEquals(0, TouchMath.stickMask(5, 0, 100, 4));
+        assertEquals(ComboSequence.RIGHT, TouchMath.stickMask(80, 0, 100, 4));
+        assertEquals(ComboSequence.UP, TouchMath.stickMask(0, -80, 100, 4));
+        assertEquals(ComboSequence.LEFT, TouchMath.stickMask(-80, 0, 100, 4));
+        assertEquals(ComboSequence.DOWN, TouchMath.stickMask(0, 80, 100, 4));
+        assertEquals(ComboSequence.DOWN | ComboSequence.RIGHT,
+                TouchMath.stickMask(60, 60, 100, 4));
+        assertEquals(ComboSequence.UP | ComboSequence.LEFT,
+                TouchMath.stickMask(-60, -60, 100, 4));
+    }
+
+    @Test
+    public void higherSensitivityHasASmallerDeadZone() {
+        assertEquals(0, TouchMath.stickMask(20, 0, 100, 1));
+        assertEquals(ComboSequence.RIGHT, TouchMath.stickMask(20, 0, 100, 5));
+    }
+
+    @Test
+    public void gridSnapping() {
+        assertEquals(60f, TouchMath.snap(52f, 30), 0f);
+        assertEquals(52f, TouchMath.snap(52f, 0), 0f);
+    }
+
+    @Test
+    public void layoutSurvivesSavingAndLoading() {
+        ControlLayout layout = new ControlLayout();
+        ControlLayout.Placement a = layout.get(ControlLayout.A);
+        a.x = 0.25f;
+        a.y = 0.5f;
+        a.scale = 1.5f;
+        a.alpha = 0.4f;
+        ControlLayout copy = new ControlLayout();
+        copy.load(layout.serialize());
+        assertEquals(layout.serialize(), copy.serialize());
+        assertEquals(1.5f, copy.get(ControlLayout.A).scale, 0.001f);
+    }
+
+    @Test
+    public void damagedLayoutFallsBackToDefaults() {
+        ControlLayout defaults = new ControlLayout();
+        ControlLayout layout = new ControlLayout();
+        layout.load("nonsense;a:x:y:z:w;unknown:1:1:1:1;b:NaN:0:1:1;");
+        assertEquals(defaults.serialize(), layout.serialize());
+        layout.load("a:9:-3:50:0;");
+        ControlLayout.Placement a = layout.get(ControlLayout.A);
+        assertEquals(1f, a.x, 0f);
+        assertEquals(0f, a.y, 0f);
+        assertEquals(ControlLayout.MAX_SCALE, a.scale, 0f);
+        assertEquals(ControlLayout.MIN_ALPHA, a.alpha, 0f);
+    }
+
+    @Test
+    public void defaultControlsStayOnScreenWithoutOverlapping() {
+        ControlLayout layout = new ControlLayout();
+        for (ControlLayout.Spec first : ControlLayout.specs()) {
+            ControlLayout.Placement p = layout.get(first.id);
+            float x = p.x * ControlLayout.DESIGN_WIDTH;
+            float y = p.y * ControlLayout.DESIGN_HEIGHT;
+            assertTrue(first.id, x - first.width / 2 >= 0 && y - first.height / 2 >= 0);
+            assertTrue(first.id, x + first.width / 2 <= ControlLayout.DESIGN_WIDTH
+                    && y + first.height / 2 <= ControlLayout.DESIGN_HEIGHT + 1);
+            for (ControlLayout.Spec second : ControlLayout.specs()) {
+                if (first == second) continue;
+                ControlLayout.Placement q = layout.get(second.id);
+                float dx = Math.abs(x - q.x * ControlLayout.DESIGN_WIDTH);
+                float dy = Math.abs(y - q.y * ControlLayout.DESIGN_HEIGHT);
+                boolean round = first.width == first.height && second.width == second.height;
+                boolean overlap = round
+                        ? Math.hypot(dx, dy) < (first.width + second.width) / 2
+                        : dx < (first.width + second.width) / 2
+                                && dy < (first.height + second.height) / 2;
+                assertTrue(first.id + " overlaps " + second.id, !overlap);
+            }
+        }
+    }
+}
