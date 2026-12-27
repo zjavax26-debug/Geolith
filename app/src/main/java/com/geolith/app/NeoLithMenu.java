@@ -33,8 +33,6 @@ public final class NeoLithMenu {
     public static final String MACHINE = "machine";
     public static final String REPLAY = "replay";
     public static final String TOUCH_CONTROLS = "touch-controls";
-    public static final String REWIND = "rewind";
-    public static final String TAS = "tas";
     public static final String SOUNDS = "sounds";
     public static final String SOUND_VOLUME = "sound-volume";
     public static final String THEME_FILES = "theme-files";
@@ -43,8 +41,6 @@ public final class NeoLithMenu {
 
     /** Values shown in "&lt; ... &gt;" entries. */
     public static final class State {
-        public boolean rewind = true;
-        public boolean tas = true;
         public boolean sounds = true;
         public int volumePercent = 100;
     }
@@ -131,8 +127,6 @@ public final class NeoLithMenu {
         List<Entry> entries = new ArrayList<>();
         if (PAGE_CONTROLS.equals(pageId)) {
             entries.add(new Entry(TOUCH_CONTROLS, "PLAYER CONTROLS", true));
-            entries.add(new Entry(REWIND, "REWIND " + onOff(state.rewind), true));
-            entries.add(new Entry(TAS, "TAS BUTTONS " + onOff(state.tas), true));
             entries.add(new Entry(BACK, "BACK TO MAIN", true));
             return new Page(pageId, "CONTROLS", entries);
         }
