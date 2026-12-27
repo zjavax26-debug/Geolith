@@ -486,7 +486,7 @@ public final class MainActivity extends Activity {
         return drawable;
     }
 
-remove CheckBox factory    private void setSystemMode(String mode) {
+    private void setSystemMode(String mode) {
         selectedSystemMode = "aes".equalsIgnoreCase(mode) ? "aes" : "mvs";
         getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .edit().putString("system_type", selectedSystemMode).apply();
