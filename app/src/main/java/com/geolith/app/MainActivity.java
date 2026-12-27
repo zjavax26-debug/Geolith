@@ -156,6 +156,8 @@ public final class MainActivity extends Activity {
     private long neoIntroContentFadeMs = NeoLithIntro.CONTENT_FADE_MS;
     private String neoCatalogAnnounced = "";
     private GameCatalogEntry neoSelectedGame;
+    private TextView neoSelectedRomLabel;
+    private boolean neoSelectedRomAvailable;
     private long neoPreviewRequestId;
     private final LruCache<String, Bitmap> neoPreviewCache =
             new LruCache<String, Bitmap>(6 * 1024 * 1024) {
@@ -788,13 +790,14 @@ public final class MainActivity extends Activity {
         neoRagexScrollBar = new NeoRagexScrollBar(this);
         FrameLayout.LayoutParams quickScrollParams = new FrameLayout.LayoutParams(
                 dp(22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
+        quickScrollParams.bottomMargin = -dp(2);
         listViewport.addView(neoRagexScrollBar, quickScrollParams);
         neoRagexScrollBar.bind(romListScroll);
         LinearLayout.LayoutParams viewportParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        // The normal content edge sits 22dp inside the outside frame. Extend
-        // 20dp so the fast-scroll bar rests 2dp from the frame's right edge.
-        viewportParams.rightMargin = -dp(20);
+        // Place the fast-scroll bar 23dp from the physical right edge of the
+        // screen rather than flush with the outside edge of the NeoLith frame.
+        viewportParams.rightMargin = -dp(2);
         gamesWindow.addView(listViewport, viewportParams);
         LinearLayout.LayoutParams gamesParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(510));
@@ -1168,7 +1171,7 @@ public final class MainActivity extends Activity {
         window.setBackground(new NeoLithWindowDrawable(
                 getResources().getDisplayMetrics().density,
                 0xb800061f,
-                !transparentFill,
+                false,
                 neoLithBarritaTopBitmap,
                 neoLithBarritaBottomBitmap,
                 neoLithBarritaLeftBitmap,
@@ -3414,6 +3417,8 @@ public final class MainActivity extends Activity {
     private void renderNeoRagexCatalog(boolean announce) {
         if (romList == null) return;
         romList.removeAllViews();
+        neoSelectedRomLabel = null;
+        neoSelectedRomAvailable = false;
         if (gameCatalog.isEmpty()) {
             addNeoEmptyRow("CATALOG UNAVAILABLE");
             addNeoEvent("Game catalog unavailable");
@@ -3425,19 +3430,7 @@ public final class MainActivity extends Activity {
             loadNeoPreview(neoSelectedGame);
         }
 
-        if (neoGameListHeading != null) {
-            int selectedPosition = 0;
-            if (neoSelectedGame != null) {
-                for (int i = 0; i < gameCatalog.size(); i++) {
-                    if (neoSelectedGame.setId.equals(gameCatalog.get(i).setId)) {
-                        selectedPosition = i + 1;
-                        break;
-                    }
-                }
-            }
-            String heading = "GAMELIST (" + selectedPosition + "/" + gameCatalog.size() + ")";
-            neoGameListHeading.setText(NeoRageFontAtlas.styledText(heading));
-        }
+        updateNeoGameListHeading();
 
         int availableCount = 0;
         for (GameCatalogEntry game : gameCatalog) {
@@ -3457,6 +3450,21 @@ public final class MainActivity extends Activity {
             neoCatalogAnnounced = signature;
             addNeoEvent("Game catalog ready: " + gameCatalog.size() + " sets");
         }
+    }
+
+    private void updateNeoGameListHeading() {
+        if (neoGameListHeading == null) return;
+        int selectedPosition = 0;
+        if (neoSelectedGame != null) {
+            for (int i = 0; i < gameCatalog.size(); i++) {
+                if (neoSelectedGame.setId.equals(gameCatalog.get(i).setId)) {
+                    selectedPosition = i + 1;
+                    break;
+                }
+            }
+        }
+        String heading = "GAMELIST (" + selectedPosition + "/" + gameCatalog.size() + ")";
+        neoGameListHeading.setText(NeoRageFontAtlas.styledText(heading));
     }
 
     private boolean containsGameSet(String setId) {
@@ -3501,11 +3509,17 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
         row.addView(label, labelParams);
+        if (selected) {
+            neoSelectedRomLabel = label;
+            neoSelectedRomAvailable = available;
+        }
 
         row.setOnClickListener(view -> {
-            if (selected) {
+            boolean isCurrentlySelected = neoSelectedGame != null
+                    && game.setId.equals(neoSelectedGame.setId);
+            if (isCurrentlySelected) {
                 playNeoSound(NeoLithSynth.Kind.CLICK);
-                if (converting) {
+                if (convertingRomSetIds.contains(game.setId)) {
                     Toast.makeText(this, "This game is already being converted.",
                             Toast.LENGTH_SHORT).show();
                     return;
@@ -3525,9 +3539,27 @@ public final class MainActivity extends Activity {
             }
 
             playNeoSound(NeoLithSynth.Kind.TICK);
+
+            // Restore only the previous label, then highlight this one.
+            // No rows are removed, recreated, or re-scanned during selection.
+            if (neoSelectedRomLabel != null) {
+                neoSelectedRomLabel.setBackgroundColor(Color.TRANSPARENT);
+                neoSelectedRomLabel.setTextColor(neoSelectedRomAvailable
+                        ? primaryText : Color.rgb(162, 161, 168));
+                neoSelectedRomLabel.setTypeface(Typeface.create(
+                        Typeface.MONOSPACE,
+                        neoSelectedRomAvailable ? Typeface.BOLD : Typeface.NORMAL));
+            }
+
             neoSelectedGame = game;
+            label.setBackgroundColor(NEO_YELLOW);
+            label.setTextColor(Color.rgb(5, 8, 25));
+            label.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            neoSelectedRomLabel = label;
+            neoSelectedRomAvailable = available;
+
+            updateNeoGameListHeading();
             loadNeoPreview(game);
-            renderNeoRagexCatalog(false);
             addNeoEvent("Selected " + game.title);
         });
         row.setOnLongClickListener(view -> {
