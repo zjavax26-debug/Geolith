@@ -124,7 +124,7 @@ public final class ControlLayout {
                 | ComboSequence.C | ComboSequence.D, 1220, 655);
         add(START, "START", Kind.KEY, ComboSequence.START, 136, 44, 78, 91);
         add(COIN, "COIN", Kind.KEY, ComboSequence.COIN, 136, 44, 234, 91);
-        add(SELECT, "SELECT", Kind.KEY, ComboSequence.SELECT, 136, 44, 390, 91);
+        add(SELECT, "SELECT", Kind.KEY, ComboSequence.SELECT, 136, 44, 390, 160);
         action(EXTRA, "LOAD", 1530, 60);
         action(MENU, "MENU", 810, 690);
         action(REWIND, "REWIND", 78, 160);
