@@ -17,10 +17,14 @@ import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.text.InputType;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -34,6 +38,10 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.geolith.app.combo.ComboSequence;
+import com.geolith.app.touch.ControlLayout;
+import com.geolith.app.touch.GameOverlay;
+import com.geolith.app.touch.GamepadInput;
+import com.geolith.app.touch.TouchSettings;
 import com.geolith.app.replay.ReplayCodec;
 import com.geolith.app.replay.ReplayPlaybackCursor;
 import com.geolith.app.replay.ReplayRecording;
@@ -66,17 +74,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     public static final String EXTRA_REGION = "com.geolith.app.extra.REGION";
     public static final String EXTRA_REPLAY_PATH = "com.geolith.app.extra.REPLAY_PATH";
 
-    private static final int ID_A = ComboSequence.A;
-    private static final int ID_B = ComboSequence.B;
-    private static final int ID_C = ComboSequence.C;
-    private static final int ID_D = ComboSequence.D;
-    private static final int ID_START = ComboSequence.START;
-    private static final int ID_SELECT = ComboSequence.SELECT;
     private static final double MIN_REWIND_AVAILABLE_SECONDS = 0.25;
-    private static final int ID_UP = ComboSequence.UP;
-    private static final int ID_DOWN = ComboSequence.DOWN;
-    private static final int ID_LEFT = ComboSequence.LEFT;
-    private static final int ID_RIGHT = ComboSequence.RIGHT;
 
     private SurfaceView surfaceView;
     private SurfaceHolder surfaceHolder;
@@ -90,21 +88,29 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private final NeoGeoInputState inputState = new NeoGeoInputState();
     private final int[] touchMasks = new int[2];
     private volatile int selectedPlayer = 1;
-    private Button playerOneButton;
-    private Button playerTwoButton;
-    private Button replayRecordButton;
-    private Button replayStopButton;
-    private Button replayPlayButton;
-    private Button saveStateButton;
-    private Button loadStateButton;
-    private Button pauseButton;
-    private Button frameAdvanceButton;
-    private Button rewindButton;
-    private Button continueButton;
-    private Button branchPlayerOneButton;
-    private Button branchPlayerTwoButton;
-    private Button editFrameButton;
-    private Button editEventsButton;
+    private ControlHandle replayRecordButton;
+    private ControlHandle replayStopButton;
+    private ControlHandle replayPlayButton;
+    private ControlHandle pauseButton;
+    private ControlHandle frameAdvanceButton;
+    private ControlHandle rewindButton;
+    private ControlHandle continueButton;
+    private ControlHandle branchPlayerOneButton;
+    private ControlHandle branchPlayerTwoButton;
+    private ControlHandle editFrameButton;
+    private ControlHandle editEventsButton;
+    private GameOverlay overlay;
+    private TouchSettings touchSettings;
+    private final GamepadInput gamepad = new GamepadInput();
+    private LinearLayout timelineRow;
+    private boolean hudVisible = true;
+    private boolean pausedBeforeOverlay;
+    private volatile byte[] resumeState;
+    private volatile int screenMode;
+    private volatile boolean smoothVideo;
+    private final Runnable hideStatus = () -> {
+        if (statusText != null) statusText.setVisibility(View.GONE);
+    };
     private TextView replayTimelineText;
     private SeekBar replayTimeline;
     private boolean timelineTracking;
@@ -153,7 +159,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private String biosUri;
     private ParcelFileDescriptor biosDescriptor;
     private volatile boolean rewindFeatureEnabled;
-    private boolean tasControlsEnabled;
+    private volatile boolean tasControlsEnabled;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -187,92 +193,42 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
+        WindowManager.LayoutParams windowParams = getWindow().getAttributes();
+        windowParams.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(windowParams);
+
+        touchSettings = new TouchSettings(getSharedPreferences(PREFS_NAME, MODE_PRIVATE));
+        readDisplaySettings();
+
+        timelineRow = buildReplayTimeline();
+        FrameLayout.LayoutParams timelineParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        timelineParams.setMargins(0, 0, 0, dp(40));
+
         statusText = new TextView(this);
         statusText.setTextColor(Color.WHITE);
-        statusText.setTextSize(13);
-        statusText.setPadding(dp(12), dp(8), dp(12), dp(8));
+        statusText.setTextSize(12);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setMaxWidth(dp(360));
+        statusText.setPadding(dp(10), dp(4), dp(10), dp(4));
         statusText.setBackgroundColor(0x99000000);
         statusText.setText("Preparing Geolith (" + systemType.toUpperCase()
                 + " / " + region.toUpperCase() + ")…");
         FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        statusParams.setMargins(0, 0, 0, dp(76));
+
+        // Controls go above the video; the menu and editor are added last.
         root.addView(statusText, statusParams);
-
-        Button closeButton = makeButton("Close");
-        closeButton.setOnClickListener(view -> finish());
-        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                dp(86), dp(44), Gravity.TOP | Gravity.END);
-        closeParams.setMargins(dp(8), dp(8), dp(8), 0);
-        root.addView(closeButton, closeParams);
-
-        // Keep the player touch controls anchored to the bottom. The Replay/TAS
-        // panel gets its own bounded scroll viewport above them, so its lower
-        // rows can never be drawn underneath P1/P2 or the arcade buttons.
-        LinearLayout controls = buildControls();
-        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        controlsParams.setMargins(dp(8), 0, dp(8), dp(8));
-        root.addView(controls, controlsParams);
-
-        LinearLayout replayBar = buildReplayControls();
-        ScrollView replayScroll = new ScrollView(this);
-        replayScroll.setFillViewport(false);
-        replayScroll.setVerticalScrollBarEnabled(true);
-        replayScroll.setScrollbarFadingEnabled(false);
-        replayScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-        replayScroll.setClipToPadding(false);
-        replayScroll.setPadding(0, 0, 0, dp(3));
-        replayScroll.addView(replayBar, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.WRAP_CONTENT,
-                ScrollView.LayoutParams.WRAP_CONTENT));
-        replayScroll.setVisibility(tasControlsEnabled ? View.VISIBLE : View.GONE);
-
-        FrameLayout.LayoutParams replayParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                dp(96),
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        replayParams.setMargins(dp(4), dp(50), dp(4), 0);
-        root.addView(replayScroll, replayParams);
-
-        // Rewind is a separate live-game control, not part of Replay/TAS.
-        LinearLayout rewindControls = buildRewindControls();
-        FrameLayout.LayoutParams rewindControlsParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        rewindControlsParams.setMargins(0, 0, dp(8), dp(48));
-        root.addView(rewindControls, rewindControlsParams);
-
-        // Measure the actual bottom control panel after layout, then use only
-        // the free vertical space above it for Replay/TAS and live Rewind.
-        // This adapts to landscape phones, tablets and different screen sizes.
-        root.addOnLayoutChangeListener((view, left, top, right, bottom,
-                                       oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (controls.getHeight() <= 0) return;
-            FrameLayout.LayoutParams rewindParams =
-                    (FrameLayout.LayoutParams) rewindControls.getLayoutParams();
-            int rewindBottomMargin = bottom - controls.getTop() + dp(5);
-            if (rewindParams.bottomMargin != rewindBottomMargin) {
-                rewindParams.bottomMargin = rewindBottomMargin;
-                rewindControls.setLayoutParams(rewindParams);
-            }
-
-            if (replayScroll.getVisibility() != View.VISIBLE
-                    || replayScroll.getTop() <= 0) return;
-            int available = controls.getTop() - replayScroll.getTop() - dp(52);
-            int viewportHeight = Math.max(dp(72), Math.min(dp(220), available));
-            FrameLayout.LayoutParams params =
-                    (FrameLayout.LayoutParams) replayScroll.getLayoutParams();
-            if (params.height != viewportHeight) {
-                params.height = viewportHeight;
-                replayScroll.setLayoutParams(params);
-            }
-        });
-
+        overlay = new GameOverlay(this, root, touchSettings, gameActions());
+        root.addView(timelineRow, root.indexOfChild(overlay.controls()) + 1, timelineParams);
+        createControlHandles();
+        updateHudVisibility();
         setContentView(root);
 
         if (neoPath == null || systemDirectory == null || saveDirectory == null) {
@@ -280,111 +236,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         }
     }
 
-    private LinearLayout buildControls() {
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(4), dp(4), dp(4), dp(4));
-        container.setBackgroundColor(0x99000000);
-
-        LinearLayout playerSelector = new LinearLayout(this);
-        playerSelector.setOrientation(LinearLayout.HORIZONTAL);
-        playerSelector.setGravity(Gravity.CENTER);
-        playerOneButton = makeButton("P1 INPUT");
-        playerTwoButton = makeButton("P2 INPUT");
-        LinearLayout.LayoutParams p1Params = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        p1Params.setMargins(dp(3), 0, dp(3), dp(4));
-        LinearLayout.LayoutParams p2Params = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        p2Params.setMargins(dp(3), 0, dp(3), dp(4));
-        playerSelector.addView(playerOneButton, p1Params);
-        playerSelector.addView(playerTwoButton, p2Params);
-        playerOneButton.setOnClickListener(view -> selectPlayer(1));
-        playerTwoButton.setOnClickListener(view -> selectPlayer(2));
-        container.addView(playerSelector);
-
-        LinearLayout panel = new LinearLayout(this);
-        panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setOrientation(LinearLayout.HORIZONTAL);
-
-        LinearLayout directions = new LinearLayout(this);
-        directions.setOrientation(LinearLayout.VERTICAL);
-        directions.setGravity(Gravity.CENTER);
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER);
-        top.addView(inputButton("UP", ID_UP, 54));
-        LinearLayout middle = new LinearLayout(this);
-        middle.setGravity(Gravity.CENTER);
-        middle.addView(inputButton("LEFT", ID_LEFT, 62));
-        middle.addView(inputButton("DOWN", ID_DOWN, 62));
-        middle.addView(inputButton("RIGHT", ID_RIGHT, 62));
-        directions.addView(top);
-        directions.addView(middle);
-        panel.addView(directions, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f));
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setGravity(Gravity.CENTER);
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setGravity(Gravity.CENTER);
-        row1.addView(inputButton("A", ID_A, 48));
-        row1.addView(inputButton("B", ID_B, 48));
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setGravity(Gravity.CENTER);
-        row2.addView(inputButton("C", ID_C, 48));
-        row2.addView(inputButton("D", ID_D, 48));
-        LinearLayout row3 = new LinearLayout(this);
-        row3.setGravity(Gravity.CENTER);
-        row3.addView(inputButton("START", ID_START, 68));
-        row3.addView(inputButton("SELECT", ID_SELECT, 72));
-        actions.addView(row1);
-        actions.addView(row2);
-        actions.addView(row3);
-        panel.addView(actions, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.75f));
-        container.addView(panel);
-        updatePlayerSelector();
-        return container;
-    }
-
-    private LinearLayout buildReplayControls() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setGravity(Gravity.CENTER);
-        panel.setPadding(dp(4), dp(3), dp(4), dp(3));
-        panel.setBackgroundColor(0xcc171b22);
-
-        LinearLayout replayRow = new LinearLayout(this);
-        replayRow.setOrientation(LinearLayout.HORIZONTAL);
-        replayRow.setGravity(Gravity.CENTER);
-        replayRecordButton = makeButton("REC");
-        replayStopButton = makeButton("STOP");
-        replayPlayButton = makeButton("PLAY LAST");
-
-        LinearLayout.LayoutParams replayParams = new LinearLayout.LayoutParams(
-                dp(78), dp(38));
-        replayParams.setMargins(dp(2), 0, dp(2), dp(3));
-        replayRow.addView(replayRecordButton, new LinearLayout.LayoutParams(
-                replayParams.width, replayParams.height));
-        replayRow.addView(replayStopButton, new LinearLayout.LayoutParams(
-                replayParams.width, replayParams.height));
-        replayRow.addView(replayPlayButton, new LinearLayout.LayoutParams(
-                dp(94), replayParams.height));
-        panel.addView(replayRow);
-
-        LinearLayout transportRow = new LinearLayout(this);
-        transportRow.setOrientation(LinearLayout.HORIZONTAL);
-        transportRow.setGravity(Gravity.CENTER);
-        pauseButton = makeButton("PAUSE");
-        frameAdvanceButton = makeButton("STEP 1F");
-        LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(
-                dp(112), dp(36));
-        transportParams.setMargins(dp(2), 0, dp(2), dp(3));
-        transportRow.addView(pauseButton, new LinearLayout.LayoutParams(
-                transportParams.width, transportParams.height));
-        transportRow.addView(frameAdvanceButton, new LinearLayout.LayoutParams(
-                transportParams.width, transportParams.height));
-        panel.addView(transportRow);
-
+    private LinearLayout buildReplayTimeline() {
         LinearLayout timelineRow = new LinearLayout(this);
         timelineRow.setOrientation(LinearLayout.HORIZONTAL);
         timelineRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -433,92 +285,158 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 updateTasButtons();
             }
         });
-        panel.addView(timelineRow);
-
-        LinearLayout editRow = new LinearLayout(this);
-        editRow.setOrientation(LinearLayout.HORIZONTAL);
-        editRow.setGravity(Gravity.CENTER);
-        editFrameButton = makeButton("EDIT INPUT RANGE");
-        editEventsButton = makeButton("EVENT LIST");
-        LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        editParams.setMargins(dp(2), 0, dp(2), dp(3));
-        editRow.addView(editFrameButton, editParams);
-        editRow.addView(editEventsButton, editParams);
-        panel.addView(editRow);
-
-        LinearLayout branchRow = new LinearLayout(this);
-        branchRow.setOrientation(LinearLayout.HORIZONTAL);
-        branchRow.setGravity(Gravity.CENTER);
-        branchPlayerOneButton = makeButton("BRANCH P1");
-        branchPlayerTwoButton = makeButton("BRANCH P2");
-        LinearLayout.LayoutParams branchParams = new LinearLayout.LayoutParams(
-                dp(112), dp(34));
-        branchParams.setMargins(dp(2), 0, dp(2), dp(3));
-        branchRow.addView(branchPlayerOneButton, new LinearLayout.LayoutParams(
-                branchParams.width, branchParams.height));
-        branchRow.addView(branchPlayerTwoButton, new LinearLayout.LayoutParams(
-                branchParams.width, branchParams.height));
-        panel.addView(branchRow);
-
-        LinearLayout stateRow = new LinearLayout(this);
-        stateRow.setOrientation(LinearLayout.HORIZONTAL);
-        stateRow.setGravity(Gravity.CENTER);
-        saveStateButton = makeButton("SAVE STATE");
-        loadStateButton = makeButton("LOAD STATE");
-        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(
-                dp(126), dp(36));
-        stateParams.setMargins(dp(2), 0, dp(2), 0);
-        stateRow.addView(saveStateButton, new LinearLayout.LayoutParams(
-                stateParams.width, stateParams.height));
-        stateRow.addView(loadStateButton, new LinearLayout.LayoutParams(
-                stateParams.width, stateParams.height));
-        panel.addView(stateRow);
-
-        replayRecordButton.setOnClickListener(view -> requestRecordStart());
-        replayStopButton.setOnClickListener(view -> requestRecordStop());
-        replayPlayButton.setOnClickListener(view -> requestPlayLast());
-        saveStateButton.setOnClickListener(view -> showSaveStateSlotPicker(true));
-        loadStateButton.setOnClickListener(view -> showSaveStateSlotPicker(false));
-        pauseButton.setOnClickListener(view -> togglePause());
-        frameAdvanceButton.setOnClickListener(view -> requestFrameAdvance());
-        branchPlayerOneButton.setOnClickListener(view -> requestTasBranch(1));
-        branchPlayerTwoButton.setOnClickListener(view -> requestTasBranch(2));
-        editFrameButton.setOnClickListener(view -> showInputRangeEditor());
-        editEventsButton.setOnClickListener(view -> showReplayEventEditor());
-
-        replayStopButton.setEnabled(false);
-        replayPlayButton.setEnabled(false);
-        pauseButton.setEnabled(false);
-        frameAdvanceButton.setEnabled(false);
-        branchPlayerOneButton.setEnabled(false);
-        branchPlayerTwoButton.setEnabled(false);
-        editFrameButton.setEnabled(false);
-        editEventsButton.setEnabled(false);
-        return panel;
+        return timelineRow;
     }
 
-    private LinearLayout buildRewindControls() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(3), dp(3), dp(3), dp(3));
-        row.setBackgroundColor(0xcc171b22);
+    /** One on-screen control, addressed like a widget by the Replay/rewind code. */
+    private final class ControlHandle {
+        private final String id;
 
-        rewindButton = makeButton("REWIND");
-        continueButton = makeButton("CONTINUE");
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
-                dp(96), dp(36));
-        buttonParams.setMargins(dp(2), 0, dp(2), 0);
-        row.addView(rewindButton, new LinearLayout.LayoutParams(
-                buttonParams.width, buttonParams.height));
-        row.addView(continueButton, new LinearLayout.LayoutParams(
-                buttonParams.width, buttonParams.height));
+        ControlHandle(String id, boolean enabled) {
+            this.id = id;
+            setEnabled(enabled);
+        }
 
-        rewindButton.setOnClickListener(view -> requestRewind());
-        continueButton.setOnClickListener(view -> continueFromRewind());
-        rewindButton.setEnabled(false);
-        continueButton.setEnabled(false);
-        return row;
+        void setEnabled(boolean enabled) {
+            overlay.controls().setElementEnabled(id, enabled);
+        }
+
+        void setText(String text) {
+            overlay.controls().setElementLabel(id, text);
+        }
+    }
+
+    private void createControlHandles() {
+        replayRecordButton = new ControlHandle(ControlLayout.TAS_REC, true);
+        replayStopButton = new ControlHandle(ControlLayout.TAS_STOP, false);
+        replayPlayButton = new ControlHandle(ControlLayout.TAS_PLAY, false);
+        pauseButton = new ControlHandle(ControlLayout.TAS_PAUSE, false);
+        frameAdvanceButton = new ControlHandle(ControlLayout.TAS_STEP, false);
+        editFrameButton = new ControlHandle(ControlLayout.TAS_EDIT, false);
+        editEventsButton = new ControlHandle(ControlLayout.TAS_EVENTS, false);
+        branchPlayerOneButton = new ControlHandle(ControlLayout.TAS_BRANCH_P1, false);
+        branchPlayerTwoButton = new ControlHandle(ControlLayout.TAS_BRANCH_P2, false);
+        rewindButton = new ControlHandle(ControlLayout.REWIND, false);
+        continueButton = new ControlHandle(ControlLayout.CONTINUE, false);
+    }
+
+    private void onHudControl(String id) {
+        switch (id) {
+            case ControlLayout.TAS_REC: requestRecordStart(); break;
+            case ControlLayout.TAS_STOP: requestRecordStop(); break;
+            case ControlLayout.TAS_PLAY: requestPlayLast(); break;
+            case ControlLayout.TAS_PAUSE: togglePause(); break;
+            case ControlLayout.TAS_STEP: requestFrameAdvance(); break;
+            case ControlLayout.TAS_EDIT: showInputRangeEditor(); break;
+            case ControlLayout.TAS_EVENTS: showReplayEventEditor(); break;
+            case ControlLayout.TAS_BRANCH_P1: requestTasBranch(1); break;
+            case ControlLayout.TAS_BRANCH_P2: requestTasBranch(2); break;
+            case ControlLayout.REWIND: requestRewind(); break;
+            case ControlLayout.CONTINUE: continueFromRewind(); break;
+            default: break;
+        }
+    }
+
+    private String gameId() {
+        String fileName = neoPath == null ? "" : new File(neoPath).getName();
+        String baseName = fileName.toLowerCase(Locale.ROOT).endsWith(".neo")
+                ? fileName.substring(0, fileName.length() - 4) : fileName;
+        String gameId = baseName.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_-]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (gameId.isEmpty()) gameId = "neogeo";
+        return gameId.length() > 64 ? gameId.substring(0, 64) : gameId;
+    }
+
+    /** What the in-game menu and on-screen controls can do with the emulator. */
+    private GameOverlay.Game gameActions() {
+        return new GameOverlay.Game() {
+            @Override public String gameId() { return GeolithActivity.this.gameId(); }
+            @Override public String systemType() { return systemType; }
+            @Override public boolean isRewindEnabled() { return rewindFeatureEnabled; }
+            @Override public void setRewindEnabled(boolean enabled) { setRewindFeature(enabled); }
+            @Override public boolean isTasEnabled() { return tasControlsEnabled; }
+            @Override public void setTasEnabled(boolean enabled) { setTasControls(enabled); }
+            @Override public int player() { return selectedPlayer; }
+            @Override public void setPlayer(int player) { selectPlayer(player); }
+            @Override public void onTouchMask(int mask) { setTouchButtons(mask); }
+            @Override public void onControl(String id) { onHudControl(id); }
+            @Override public void saveState() { showSaveStateSlotPicker(true); }
+            @Override public void loadState() { showSaveStateSlotPicker(false); }
+            @Override public void togglePause() { GeolithActivity.this.togglePause(); }
+            @Override public void pauseForOverlay() { GeolithActivity.this.pauseForOverlay(); }
+            @Override public void resumeFromOverlay() { GeolithActivity.this.resumeFromOverlay(); }
+            @Override public void onDisplayChanged() {
+                readDisplaySettings();
+                releasePhysicalInput();
+                showStatusVisibility();
+                wakeRenderLoopForControl();
+            }
+            @Override public void setHudVisible(boolean visible) {
+                hudVisible = visible;
+                updateHudVisibility();
+            }
+            @Override public void minimize() { moveTaskToBack(true); }
+            @Override public void exit() { finish(); }
+        };
+    }
+
+    private void pauseForOverlay() {
+        pausedBeforeOverlay = frameAdvanceGate.isPaused();
+        frameAdvanceGate.setPaused(true);
+        releasePhysicalInput();
+        updateFrameControlButtons();
+    }
+
+    private void resumeFromOverlay() {
+        if (!coreStarted) return;
+        frameAdvanceGate.setPaused(pausedBeforeOverlay || rewindPaused);
+        updateFrameControlButtons();
+    }
+
+    private void setRewindFeature(boolean enabled) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit().putBoolean(PREF_REWIND_ENABLED, enabled).apply();
+        rewindFeatureEnabled = enabled;
+        if (!enabled && rewindPaused) {
+            // Without the CONTINUE button the game must not stay paused.
+            rewindPaused = false;
+            pausedBeforeOverlay = false;
+        }
+        wakeRenderLoopForControl();
+        updateRewindButtons();
+    }
+
+    private void setTasControls(boolean enabled) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit().putBoolean(PREF_TAS_CONTROLS_ENABLED, enabled).apply();
+        tasControlsEnabled = enabled;
+        if (!enabled) {
+            // STOP and RESUME disappear with the buttons.
+            if (recordStartRequested || replayRecorder.isRecording()) requestRecordStop();
+            pausedBeforeOverlay = false;
+        }
+        updateHudVisibility();
+    }
+
+    private void updateHudVisibility() {
+        if (timelineRow != null) {
+            timelineRow.setVisibility(hudVisible && tasControlsEnabled ? View.VISIBLE : View.GONE);
+        }
+        showStatusVisibility();
+    }
+
+    private void showStatusVisibility() {
+        if (statusText == null) return;
+        if (!hudVisible || (coreStarted
+                && !touchSettings.getBoolean(TouchSettings.Flag.SHOW_MESSAGES))) {
+            statusText.setVisibility(View.GONE);
+        }
+    }
+
+    private void readDisplaySettings() {
+        screenMode = touchSettings.getInt(TouchSettings.Number.SCREEN_MODE);
+        smoothVideo = touchSettings.getBoolean(TouchSettings.Flag.SMOOTH_VIDEO);
     }
 
     private void togglePause() {
@@ -1365,7 +1283,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 editedCursor.seekToFrame(Math.max(0L,
                         Math.min(resumeFrame, edited.getFrameCount() - 1L)));
                 playbackCursor = editedCursor;
-                updatePlayerSelector();
                 audioFlushRequested = true;
                 updateReplayButtons(false, false, true);
                 updateReplayTimeline();
@@ -1751,7 +1668,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             touchMasks[1] = 0;
             selectedPlayer = player;
             tasTakeoverPlayer = player;
-            updatePlayerSelector();
             updateReplayButtons(true, false, true);
             updateTasButtons();
             showStatus("TAS BRANCH P" + player + " • source frame "
@@ -2113,13 +2029,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private ReplayRecording.Metadata createReplayMetadata() throws IOException {
         File rom = new File(neoPath);
         String fileName = rom.getName();
-        String baseName = fileName.toLowerCase(Locale.ROOT).endsWith(".neo")
-                ? fileName.substring(0, fileName.length() - 4) : fileName;
-        String gameId = baseName.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9_-]+", "_")
-                .replaceAll("^_+|_+$", "");
-        if (gameId.isEmpty()) gameId = "neogeo";
-        if (gameId.length() > 64) gameId = gameId.substring(0, 64);
+        String gameId = gameId();
         double fps = GeolithNative.getFrameRate();
         return new ReplayRecording.Metadata(
                 gameId, fileName, ReplayCodec.sha256File(rom),
@@ -2176,33 +2086,6 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         showStatus("Replay playing • " + replay.getMetadata().getGameId().toUpperCase(Locale.ROOT));
     }
 
-    private Button inputButton(String label, int inputId, int widthDp) {
-        Button button = makeButton(label);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                dp(widthDp), dp(42));
-        params.setMargins(dp(2), dp(2), dp(2), dp(2));
-        button.setLayoutParams(params);
-        final int[] pressedPlayer = {0};
-        button.setOnTouchListener((view, event) -> {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                pressedPlayer[0] = selectedPlayer;
-                setInput(pressedPlayer[0], inputId, true);
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP ||
-                    action == MotionEvent.ACTION_CANCEL) {
-                if (pressedPlayer[0] != 0) {
-                    setInput(pressedPlayer[0], inputId, false);
-                    pressedPlayer[0] = 0;
-                }
-                return true;
-            }
-            return true;
-        });
-        return button;
-    }
-
     private Button makeButton(String label) {
         Button button = new Button(this);
         button.setText(label);
@@ -2214,36 +2097,76 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         return button;
     }
 
-    private synchronized void setInput(int player, int buttonMask, boolean down) {
-        if (player != 1 && player != 2) return;
-        if (playbackCursor != null
-                && (tasTakeoverPlayer == 0 || tasTakeoverPlayer != player)) return;
-        int index = player - 1;
-        if (down) touchMasks[index] |= buttonMask;
-        else touchMasks[index] &= ~buttonMask;
-        inputState.setButtons(player, NeoGeoInputState.Source.TOUCH, touchMasks[index]);
+    private boolean acceptsLiveInput(int player) {
+        return playbackCursor == null || tasTakeoverPlayer == player;
+    }
+
+    private synchronized void setTouchButtons(int mask) {
+        int player = selectedPlayer;
+        if (!acceptsLiveInput(player)) return;
+        touchMasks[player - 1] = mask;
+        inputState.setButtons(player, NeoGeoInputState.Source.TOUCH, mask);
+    }
+
+    private synchronized void setPhysicalButtons(int mask) {
+        int player = selectedPlayer;
+        if (!acceptsLiveInput(player)) return;
+        inputState.setButtons(player, NeoGeoInputState.Source.PHYSICAL, mask);
+    }
+
+    private synchronized void releasePhysicalInput() {
+        gamepad.clear();
+        inputState.releaseSource(NeoGeoInputState.Source.PHYSICAL);
     }
 
     private synchronized void selectPlayer(int player) {
         if (player != 1 && player != 2) return;
         if (selectedPlayer == player || playbackCursor != null) return;
         inputState.releaseSource(NeoGeoInputState.Source.TOUCH);
+        releasePhysicalInput();
         touchMasks[0] = 0;
         touchMasks[1] = 0;
         selectedPlayer = player;
-        updatePlayerSelector();
     }
 
-    private void updatePlayerSelector() {
-        runOnUiThread(() -> {
-            if (playerOneButton == null || playerTwoButton == null) return;
-            int active = 0xff286c56;
-            int inactive = 0xff30343b;
-            playerOneButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    selectedPlayer == 1 ? active : inactive));
-            playerTwoButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    selectedPlayer == 2 ? active : inactive));
-        });
+    private boolean acceptsGamepad() {
+        return overlay != null && !overlay.isOpen() && overlay.usesController();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (acceptsGamepad() && gamepad.onKey(event)) {
+            setPhysicalButtons(gamepad.mask());
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (acceptsGamepad() && gamepad.onMotion(event)) {
+            setPhysicalButtons(gamepad.mask());
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (overlay != null) overlay.onBack();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        getWindow().setDecorFitsSystemWindows(false);
+        WindowInsetsController insets = getWindow().getInsetsController();
+        if (insets != null) {
+            insets.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            insets.hide(WindowInsets.Type.systemBars());
+        }
     }
 
     @Override
@@ -2305,6 +2228,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                     playbackCursor = null;
                     updateReplayButtons(false, false, false);
                     updateTasButtons();
+                    byte[] saved = resumeState;
+                    if (saved != null && !GeolithNative.unserializeState(saved)) {
+                        showStatus("Could not restore the game after minimizing.");
+                    }
                 }
             } catch (Exception exception) {
                 GeolithNative.stopGame();
@@ -2336,6 +2263,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             audioThread = new Thread(this::audioLoop, "Geolith-audio");
             renderThread.start();
             audioThread.start();
+            resumeState = null;
+            runOnUiThread(() -> {
+                // The menu or editor may already be open (e.g. after minimizing).
+                if (overlay.isOpen()) {
+                    // Preserve whether the user had already paused before opening the menu.
+                    frameAdvanceGate.setPaused(true);
+                }
+            });
             loaderThread = null;
         }, "Geolith-loader");
         loaderThread.start();
@@ -2532,10 +2467,20 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             canvas = surfaceHolder.lockHardwareCanvas();
             if (canvas != null) {
                 canvas.drawColor(Color.BLACK);
+                int mode = screenMode;
                 float scale = Math.min((float) canvas.getWidth() / width,
                         (float) canvas.getHeight() / height);
+                if (mode == 3) scale = Math.max(1f, (float) Math.floor(scale));
                 float outWidth = width * scale;
                 float outHeight = height * scale;
+                if (mode == 1) {
+                    outHeight = Math.min(canvas.getHeight(), canvas.getWidth() * 3f / 4f);
+                    outWidth = outHeight * 4f / 3f;
+                } else if (mode == 2) {
+                    outWidth = canvas.getWidth();
+                    outHeight = canvas.getHeight();
+                }
+                bitmapPaint.setFilterBitmap(smoothVideo);
                 float left = (canvas.getWidth() - outWidth) / 2f;
                 float top = (canvas.getHeight() - outHeight) / 2f;
                 canvas.drawBitmap(frameBitmap, null,
@@ -2691,6 +2636,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void stopCore() {
+        boolean keepState = coreStarted && !isFinishing() && playbackCursor == null
+                && (replayPath == null || replayPath.isEmpty());
         running = false;
         frameAdvanceGate.stop();
         rewindBuffer.clear();
@@ -2737,6 +2684,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         if (branchPlayerOneButton != null) branchPlayerOneButton.setEnabled(false);
         if (branchPlayerTwoButton != null) branchPlayerTwoButton.setEnabled(false);
         if (coreStarted) {
+            if (keepState && (renderer == null || !renderer.isAlive())) {
+                resumeState = GeolithNative.serializeState();
+            }
             GeolithNative.stopGame();
             coreStarted = false;
         }
@@ -2763,7 +2713,13 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
     private void showStatus(String message) {
         runOnUiThread(() -> {
-            if (statusText != null) statusText.setText(message);
+            if (statusText == null) return;
+            statusText.setText(message);
+            statusText.removeCallbacks(hideStatus);
+            boolean wanted = !coreStarted
+                    || touchSettings.getBoolean(TouchSettings.Flag.SHOW_MESSAGES);
+            statusText.setVisibility(hudVisible && wanted ? View.VISIBLE : View.GONE);
+            if (coreStarted) statusText.postDelayed(hideStatus, 3000);
         });
     }
 
@@ -2782,6 +2738,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
     @Override
     protected void onPause() {
+        if (overlay != null) overlay.controls().releaseAll();
+        releasePhysicalInput();
         surfaceAvailable = false;
         stopCore();
         super.onPause();
