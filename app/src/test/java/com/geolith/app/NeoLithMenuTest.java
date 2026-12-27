@@ -75,14 +75,17 @@ public class NeoLithMenuTest {
     }
 
     @Test
+    public void controlsPageLeavesRewindAndTasToTheInGameMenu() {
+        NeoLithMenu.Page page = NeoLithMenu.build(
+                NeoLithMenu.PAGE_CONTROLS, new NeoLithMenu.State());
+        assertEquals(2, page.entries.size());
+        assertEquals(NeoLithMenu.TOUCH_CONTROLS, page.entries.get(0).id);
+        assertEquals(NeoLithMenu.BACK, page.entries.get(1).id);
+    }
+
+    @Test
     public void valueEntriesShowTheirCurrentValue() {
         NeoLithMenu.State state = new NeoLithMenu.State();
-        state.rewind = false;
-        state.tas = true;
-        NeoLithMenu.Page controls = NeoLithMenu.build(NeoLithMenu.PAGE_CONTROLS, state);
-        assertEquals("REWIND < OFF >", controls.entries.get(1).label);
-        assertEquals("TAS BUTTONS < ON >", controls.entries.get(2).label);
-
         state.sounds = true;
         state.volumePercent = 50;
         NeoLithMenu.Page audio = NeoLithMenu.build(NeoLithMenu.PAGE_AUDIO, state);
