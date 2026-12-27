@@ -99,7 +99,7 @@ NeoRAGEx PC plays one short sound when a button is pressed: a very short bright 
 
 ```
 OPTIONS
-  CONTROLS         -> PLAYER CONTROLS (info), REWIND < ON/OFF >, TAS BUTTONS < ON/OFF >, BACK TO MAIN
+  CONTROLS         -> PLAYER CONTROLS (info), BACK TO MAIN (Rewind/TAS switches are in the in-game menu)
   DIRECTORIES      -> ROM folder picker
   AUDIO OPTIONS    -> SOUNDS < ON/OFF >, VOLUME < n% >, BACK TO MAIN
   MACHINE SETTINGS -> MVS / AES
