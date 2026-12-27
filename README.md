@@ -49,6 +49,12 @@ There is no DAT import step: the supported game catalog and its conversion recip
 
 The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoLith** theme (inspired by NeoRAGEx PC) now has GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews, a panning WebP background, a one-time first-page startup animation that follows the NeoRAGEx PC frame-drawing order (tap to skip), PC-style OPTIONS menu with sub-menus, procedural button sounds (can be switched off or replaced by your own `res/raw/neolith_click.wav`), transparent preview panel, bitmap-style Pixel Operator Mono text and a classic arrow/drag scrollbar. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay/TAS logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
 
+## In-game controls
+
+- All touch controls are drawn over the game. **MENU** (or the Android back gesture) pauses and opens Controles, Display, Move List, Minimizar and Salir.
+- **Controles: Táctil** opens the layout editor: drag to move, resize or fade with the slider, snap to a grid, Undo, Reset and Done. A layout can apply to the system (MVS/AES) or to one game only.
+- Rewind and TAS Buttons are switched on or off only from this menu.
+
 ## Replay
 
 - Press **REC** during gameplay to capture a core save-state checkpoint, then record P1/P2 logical button snapshots for each emulated frame.
@@ -74,7 +80,7 @@ The current implementation supports full-length Replay, five independent save-st
 - Ordinary live gameplay keeps a rolling rewind history of up to five seconds in app memory.
 - The app captures a Geolith save-state checkpoint approximately every 0.5 seconds and stores the exact logical P1/P2 input pair for every intervening frame.
 - Rewind checkpoint memory is capped at 32 MB. If the cap or the device's available history requires it, older checkpoints are discarded and the button shows the actual retained rewind duration.
-- Automatic Rewind can be enabled or disabled with the checkbox on the main screen. The preference is saved.
+- Automatic Rewind can be enabled or disabled in the in-game menu (MENU > Controles > Rewind). The preference is saved.
 - Each **REWIND** tap restores exactly one preceding checkpoint (normally 0.5 seconds), and the game remains paused. Additional taps step farther back without resuming.
 - **CONTINUE** resumes from the selected checkpoint and discards the later alternate future.
 - Rebuild does not render intermediate frames or play their audio. The rewind ring is separate from Replay/TAS and is disabled during Replay recording/playback, TAS branching, and save-state operations.
