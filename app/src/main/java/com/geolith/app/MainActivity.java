@@ -39,7 +39,6 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -179,8 +178,6 @@ public final class MainActivity extends Activity {
     private TextView libraryStatus;
     private EditText romSearch;
     private TextView folderStatus;
-    private CheckBox rewindToggle;
-    private CheckBox tasControlsToggle;
     private Button arcadeModeButton;
     private Button consoleModeButton;
     private Button replaysButton;
@@ -344,42 +341,14 @@ public final class MainActivity extends Activity {
 
         LinearLayout toggleRow = new LinearLayout(this);
         toggleRow.setOrientation(LinearLayout.HORIZONTAL);
-        rewindToggle = createCheckToggle("REWIND");
-        tasControlsToggle = createCheckToggle("TAS");
         themeButton = createButton("THEME", false);
         themeButton.setOnClickListener(view -> showMainThemePicker());
-        LinearLayout.LayoutParams rewindQuickParams = new LinearLayout.LayoutParams(
-                0, dp(50), 1f);
-        rewindQuickParams.setMargins(0, 0, dp(5), dp(10));
-        toggleRow.addView(rewindToggle, rewindQuickParams);
-        LinearLayout.LayoutParams tasQuickParams = new LinearLayout.LayoutParams(
-                0, dp(50), 1f);
-        tasQuickParams.setMargins(dp(5), 0, dp(5), dp(10));
-        toggleRow.addView(tasControlsToggle, tasQuickParams);
         LinearLayout.LayoutParams themeQuickParams = new LinearLayout.LayoutParams(
                 0, dp(50), 1f);
-        themeQuickParams.setMargins(dp(5), 0, 0, dp(10));
+        themeQuickParams.setMargins(0, 0, 0, dp(10));
         toggleRow.addView(themeButton, themeQuickParams);
         content.addView(toggleRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
-
-        boolean rewindEnabled = getSharedPreferences(
-                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
-        rewindToggle.setChecked(rewindEnabled);
-        rewindToggle.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                        .edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED, checked)
-                        .apply());
-
-        boolean tasEnabled = getSharedPreferences(
-                GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
-        tasControlsToggle.setChecked(tasEnabled);
-        tasControlsToggle.setOnCheckedChangeListener((button, checked) ->
-                getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
-                        .edit().putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, checked)
-                        .apply());
 
         replaysButton = createButton("REPLAYS", false);
         addButtonTo(content, replaysButton);
@@ -517,26 +486,7 @@ public final class MainActivity extends Activity {
         return drawable;
     }
 
-    private CheckBox createCheckToggle(String label) {
-        CheckBox toggle = new CheckBox(this);
-        toggle.setText(label);
-        toggle.setTextColor(primaryText);
-        toggle.setTextSize(14);
-        toggle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        toggle.setSingleLine(true);
-        toggle.setMaxLines(1);
-        toggle.setHorizontallyScrolling(true);
-        toggle.setIncludeFontPadding(false);
-        toggle.setGravity(Gravity.CENTER);
-        toggle.setMinWidth(0);
-        toggle.setMinHeight(dp(50));
-        toggle.setPadding(dp(2), 0, dp(2), 0);
-        toggle.setButtonTintList(android.content.res.ColorStateList.valueOf(accentColor));
-        toggle.setBackground(roundedBackground(cardColor, borderColor, 14, 1));
-        return toggle;
-    }
-
-    private void setSystemMode(String mode) {
+remove CheckBox factory    private void setSystemMode(String mode) {
         selectedSystemMode = "aes".equalsIgnoreCase(mode) ? "aes" : "mvs";
         getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE)
                 .edit().putString("system_type", selectedSystemMode).apply();
@@ -1231,8 +1181,6 @@ public final class MainActivity extends Activity {
         NeoLithMenu.State state = new NeoLithMenu.State();
         android.content.SharedPreferences preferences =
                 getSharedPreferences(GeolithActivity.PREFS_NAME, MODE_PRIVATE);
-        state.rewind = preferences.getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true);
-        state.tas = preferences.getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true);
         if (neoSounds != null) {
             state.sounds = neoSounds.isEnabled();
             state.volumePercent = neoSounds.volumePercent();
@@ -1286,17 +1234,6 @@ public final class MainActivity extends Activity {
                 break;
             case NeoLithMenu.TOUCH_CONTROLS:
                 showNeoControlsInfo();
-                break;
-            case NeoLithMenu.REWIND:
-                preferences.edit().putBoolean(GeolithActivity.PREF_REWIND_ENABLED,
-                        !preferences.getBoolean(GeolithActivity.PREF_REWIND_ENABLED, true)).apply();
-                renderNeoMenu();
-                break;
-            case NeoLithMenu.TAS:
-                preferences.edit().putBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED,
-                        !preferences.getBoolean(GeolithActivity.PREF_TAS_CONTROLS_ENABLED, true))
-                        .apply();
-                renderNeoMenu();
                 break;
             case NeoLithMenu.SOUNDS:
                 if (neoSounds != null) {
@@ -1466,7 +1403,7 @@ public final class MainActivity extends Activity {
     private void showNeoControlsInfo() {
         new AlertDialog.Builder(this)
                 .setTitle("CONTROLS")
-                .setMessage("Geolith's touch controls appear while a game is running. Rewind and TAS visibility can be changed from the main screen.")
+                .setMessage("Touch controls, layout editing, Rewind and TAS buttons are set up while a game is running: tap MENU.")
                 .setPositiveButton("OK", null)
                 .show();
     }
