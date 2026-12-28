@@ -6,10 +6,32 @@ import android.view.MotionEvent;
 
 import com.geolith.app.combo.ComboSequence;
 
-/** Translates a physical gamepad into Neo Geo button bits. */
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Translates physical gamepads into Neo Geo button bits. The first controller
+ * used takes port 0 and a second one port 1; each port has its own key map.
+ */
 public final class GamepadInput {
-    private int keys;
-    private int axes;
+    public static final int PORTS = 2;
+
+    public interface Listener {
+        /** A command key (menu, save, swap player...) was pressed. */
+        void onCommand(HardwareMap.Action action);
+    }
+
+    private final int[] devices = {-1, -1};
+    private final HardwareMap[] maps = {new HardwareMap(), new HardwareMap()};
+    /** Key code to action for the keys currently down, per port. */
+    private final Map<Integer, HardwareMap.Action> downOne = new HashMap<>();
+    private final Map<Integer, HardwareMap.Action> downTwo = new HashMap<>();
+    private final int[] axes = new int[PORTS];
+    private final Listener listener;
+
+    public GamepadInput(Listener listener) {
+        this.listener = listener;
+    }
 
     public static boolean isGamepad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
@@ -17,14 +39,77 @@ public final class GamepadInput {
                 || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
     }
 
+    public HardwareMap map(int port) {
+        return maps[port];
+    }
+
+    private Map<Integer, HardwareMap.Action> down(int port) {
+        return port == 0 ? downOne : downTwo;
+    }
+
+    /** Port of a controller, taking a free one the first time it is used. */
+    private int portOf(int deviceId) {
+        for (int port = 0; port < PORTS; port++) {
+            if (devices[port] == deviceId) return port;
+        }
+        for (int port = 0; port < PORTS; port++) {
+            if (devices[port] == -1) {
+                devices[port] = deviceId;
+                return port;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * Only real controllers claim a port: a keyboard or remote that reports a
+     * D-pad must not push the gamepad to player two.
+     */
+    private int portOf(KeyEvent event) {
+        int source = event.getSource();
+        boolean controller = (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        return controller ? portOf(event.getDeviceId()) : 0;
+    }
+
+    public void remove(int deviceId) {
+        for (int port = 0; port < PORTS; port++) {
+            if (devices[port] != deviceId) continue;
+            devices[port] = -1;
+            down(port).clear();
+            axes[port] = 0;
+        }
+    }
+
+    public int deviceId(int port) {
+        return devices[port];
+    }
+
     /** Returns false for keys that are not mapped, so Android can handle them. */
     public boolean onKey(KeyEvent event) {
         if (!isGamepad(event.getSource())) return false;
-        int bit = bitFor(event.getKeyCode());
-        if (bit == 0) return false;
-        if (event.getAction() == KeyEvent.ACTION_DOWN) keys |= bit;
-        else if (event.getAction() == KeyEvent.ACTION_UP) keys &= ~bit;
+        int code = event.getKeyCode();
+        int port = portOf(event);
+        HardwareMap.Action action = maps[port].actionFor(code);
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            return down(port).remove(code) != null || action != null;
+        }
+        if (action == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            down(port).put(code, action);
+            if (action.group == HardwareMap.Group.ADVANCED && listener != null) {
+                listener.onCommand(action);
+            }
+        }
         return true;
+    }
+
+    /** A fresh press of the key mapped to Menu, used to close the menu. */
+    public boolean isMenuPress(KeyEvent event) {
+        return isGamepad(event.getSource())
+                && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                && maps[portOf(event)].actionFor(event.getKeyCode())
+                == HardwareMap.Action.MENU;
     }
 
     /** Left stick and hat. */
@@ -40,37 +125,25 @@ public final class GamepadInput {
         if (x > 0.5f) mask |= ComboSequence.RIGHT;
         if (y < -0.5f) mask |= ComboSequence.UP;
         if (y > 0.5f) mask |= ComboSequence.DOWN;
-        axes = mask;
+        axes[portOf(event.getDeviceId())] = mask;
         return true;
     }
 
-    public int mask() {
-        return keys | axes;
+    public int mask(int port) {
+        int mask = axes[port];
+        for (HardwareMap.Action action : down(port).values()) mask |= action.mask;
+        return mask;
     }
 
+    /** Releases everything held; controllers keep their ports. */
     public void clear() {
-        keys = 0;
-        axes = 0;
+        downOne.clear();
+        downTwo.clear();
+        axes[0] = 0;
+        axes[1] = 0;
     }
 
     private static float strongest(float first, float second) {
         return Math.abs(first) >= Math.abs(second) ? first : second;
-    }
-
-    private static int bitFor(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_BUTTON_A: return ComboSequence.A;
-            case KeyEvent.KEYCODE_BUTTON_B: return ComboSequence.B;
-            case KeyEvent.KEYCODE_BUTTON_X: return ComboSequence.C;
-            case KeyEvent.KEYCODE_BUTTON_Y: return ComboSequence.D;
-            case KeyEvent.KEYCODE_BUTTON_START: return ComboSequence.START;
-            case KeyEvent.KEYCODE_BUTTON_SELECT: return ComboSequence.SELECT;
-            case KeyEvent.KEYCODE_BUTTON_MODE: return ComboSequence.COIN;
-            case KeyEvent.KEYCODE_DPAD_UP: return ComboSequence.UP;
-            case KeyEvent.KEYCODE_DPAD_DOWN: return ComboSequence.DOWN;
-            case KeyEvent.KEYCODE_DPAD_LEFT: return ComboSequence.LEFT;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: return ComboSequence.RIGHT;
-            default: return 0;
-        }
     }
 }
