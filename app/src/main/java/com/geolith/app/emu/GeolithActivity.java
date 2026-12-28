@@ -2,6 +2,10 @@ package com.geolith.app.emu;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.hardware.input.InputManager;
+import android.content.pm.ActivityInfo;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.os.ParcelFileDescriptor;
 import android.net.Uri;
 import android.system.ErrnoException;
@@ -49,6 +53,7 @@ import com.geolith.app.replay.ReplayRecorder;
 import com.geolith.app.replay.ReplayStore;
 import com.geolith.app.state.SaveStateFile;
 import com.geolith.app.state.SaveStateStore;
+import com.geolith.app.touch.BackgroundImages;
 
 import java.io.File;
 import java.io.IOException;
@@ -101,7 +106,28 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private ControlHandle editEventsButton;
     private GameOverlay overlay;
     private TouchSettings touchSettings;
-    private final GamepadInput gamepad = new GamepadInput();
+    /** Libretro joypad bit L3, which Geolith reads as the MVS test button. */
+    private static final int LIBRETRO_TEST_BIT = 1 << 14;
+    private static final int SERVICE_PRESS_FRAMES = 30;
+    private static final int REQUEST_BACKGROUND_IMAGE = 7301;
+    /** Ten seconds: shorter sessions never overwrite the automatic state. */
+    private static final long AUTOSAVE_MIN_FRAMES = 600;
+
+    private final GamepadInput gamepad = new GamepadInput(action -> {
+        if (overlay != null) overlay.onCommand(action);
+    });
+    private InputManager.InputDeviceListener deviceListener;
+    private TextView chronoText;
+    private volatile Bitmap backgroundBitmap;
+    private String backgroundStamp = "";
+    private volatile int videoEffect;
+    private volatile boolean muted;
+    private volatile boolean frameSkip = true;
+    private volatile boolean showChrono;
+    private volatile boolean resetRequested;
+    private volatile int servicePressFrames;
+    private volatile boolean autoResumePending;
+    private final Paint scanlinePaint = new Paint();
     private LinearLayout timelineRow;
     private boolean hudVisible = true;
     private boolean pausedBeforeOverlay;
@@ -173,9 +199,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         replayPath = getIntent().getStringExtra(EXTRA_REPLAY_PATH);
         biosUri = getIntent().getStringExtra(EXTRA_BIOS_URI);
         rewindFeatureEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(PREF_REWIND_ENABLED, true);
+                .getBoolean(PREF_REWIND_ENABLED, false);
         tasControlsEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .getBoolean(PREF_TAS_CONTROLS_ENABLED, true);
+                .getBoolean(PREF_TAS_CONTROLS_ENABLED, false);
 
         if (systemType == null) systemType = "aes";
         if (region == null) region = "eu";
@@ -227,6 +253,19 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         root.addView(statusText, statusParams);
         overlay = new GameOverlay(this, root, touchSettings, gameActions());
         root.addView(timelineRow, root.indexOfChild(overlay.controls()) + 1, timelineParams);
+        chronoText = new TextView(this);
+        chronoText.setTextColor(Color.WHITE);
+        chronoText.setTextSize(16);
+        chronoText.setShadowLayer(4f, 0f, 0f, Color.BLACK);
+        chronoText.setVisibility(View.GONE);
+        FrameLayout.LayoutParams chronoParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        chronoParams.topMargin = dp(2);
+        root.addView(chronoText, root.indexOfChild(overlay.controls()) + 1, chronoParams);
+        watchControllers();
+        applyDisplayOptions();
         createControlHandles();
         updateHudVisibility();
         setContentView(root);
@@ -368,6 +407,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             @Override public void resumeFromOverlay() { GeolithActivity.this.resumeFromOverlay(); }
             @Override public void onDisplayChanged() {
                 readDisplaySettings();
+                applyDisplayOptions();
                 releasePhysicalInput();
                 showStatusVisibility();
                 wakeRenderLoopForControl();
@@ -378,7 +418,98 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             }
             @Override public void minimize() { moveTaskToBack(true); }
             @Override public void exit() { finish(); }
+            @Override public void reset() { requestReset(); }
+            @Override public void pressService() { requestServicePress(); }
+            @Override public void pickImage() { pickBackgroundImage(); }
+            @Override public GamepadInput gamepad() { return gamepad; }
         };
+    }
+
+    /** Display options that live outside the render thread. */
+    private void applyDisplayOptions() {
+        setRequestedOrientation(touchSettings.getBoolean(TouchSettings.Flag.AUTO_ROTATE)
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        showChrono = touchSettings.getBoolean(TouchSettings.Flag.SHOW_CHRONO);
+        if (chronoText != null) {
+            chronoText.setVisibility(showChrono && hudVisible ? View.VISIBLE : View.GONE);
+        }
+        updateChrono(lastExecutedFrameIndex);
+        String stamp = BackgroundImages.stamp(this, gameId());
+        if (!stamp.equals(backgroundStamp)) {
+            backgroundStamp = stamp;
+            try {
+                backgroundBitmap = BackgroundImages.load(this, gameId());
+            } catch (OutOfMemoryError error) {
+                backgroundBitmap = null;
+                showStatus("Not enough memory for the background picture.");
+            }
+        }
+    }
+
+    /** Time played, counted in emulated frames so pauses do not add to it. */
+    private void updateChrono(long frame) {
+        if (!showChrono) return;
+        float fps = coreStarted ? GeolithNative.getFrameRate() : 0f;
+        if (!(fps > 1.0f && fps < 240.0f)) fps = 59.1856f;
+        long seconds = (long) (Math.max(0L, frame) / fps);
+        String text = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60);
+        runOnUiThread(() -> {
+            if (chronoText != null) chronoText.setText(text);
+        });
+    }
+
+    private void pickBackgroundImage() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(intent, REQUEST_BACKGROUND_IMAGE);
+        } catch (ActivityNotFoundException exception) {
+            showStatus("No image picker is available on this device.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_BACKGROUND_IMAGE && resultCode == RESULT_OK
+                && data != null && data.getData() != null && overlay != null) {
+            overlay.onImagePicked(data.getData());
+        }
+    }
+
+    private void requestReset() {
+        if (!coreStarted || !running) return;
+        if (playbackCursor != null || replayRecorder.isRecording() || recordStartRequested
+                || stateOperationPending || rewindRequested) {
+            showStatus("Finish the current Replay or rewind operation before restarting.");
+            return;
+        }
+        resetRequested = true;
+        wakeRenderLoopForControl();
+    }
+
+    private void requestServicePress() {
+        if (playbackCursor != null || replayRecorder.isRecording() || recordStartRequested) {
+            showStatus("The service button is unavailable during a Replay.");
+            return;
+        }
+        servicePressFrames = SERVICE_PRESS_FRAMES;
+    }
+
+    private void watchControllers() {
+        InputManager manager = (InputManager) getSystemService(INPUT_SERVICE);
+        if (manager == null) return;
+        deviceListener = new InputManager.InputDeviceListener() {
+            @Override public void onInputDeviceAdded(int deviceId) { }
+            @Override public void onInputDeviceChanged(int deviceId) { }
+            @Override public void onInputDeviceRemoved(int deviceId) {
+                gamepad.remove(deviceId);
+                applyPhysicalInput();
+            }
+        };
+        manager.registerInputDeviceListener(deviceListener, null);
     }
 
     private void pauseForOverlay() {
@@ -423,6 +554,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         if (timelineRow != null) {
             timelineRow.setVisibility(hudVisible && tasControlsEnabled ? View.VISIBLE : View.GONE);
         }
+        if (chronoText != null) {
+            chronoText.setVisibility(hudVisible && showChrono ? View.VISIBLE : View.GONE);
+        }
         showStatusVisibility();
     }
 
@@ -437,6 +571,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void readDisplaySettings() {
         screenMode = touchSettings.getInt(TouchSettings.Number.SCREEN_MODE);
         smoothVideo = touchSettings.getBoolean(TouchSettings.Flag.SMOOTH_VIDEO);
+        videoEffect = touchSettings.getInt(TouchSettings.Number.EFFECT);
+        muted = touchSettings.getBoolean(TouchSettings.Flag.MUTE);
+        frameSkip = touchSettings.getBoolean(TouchSettings.Flag.FRAME_SKIP);
     }
 
     private void togglePause() {
@@ -2108,10 +2245,16 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         inputState.setButtons(player, NeoGeoInputState.Source.TOUCH, mask);
     }
 
-    private synchronized void setPhysicalButtons(int mask) {
-        int player = selectedPlayer;
-        if (!acceptsLiveInput(player)) return;
-        inputState.setButtons(player, NeoGeoInputState.Source.PHYSICAL, mask);
+    /**
+     * The first controller drives the selected player and a second controller
+     * drives the other one, so swapping players exchanges them.
+     */
+    private synchronized void applyPhysicalInput() {
+        for (int port = 0; port < GamepadInput.PORTS; port++) {
+            int player = port == 0 ? selectedPlayer : 3 - selectedPlayer;
+            if (!acceptsLiveInput(player)) continue;
+            inputState.setButtons(player, NeoGeoInputState.Source.PHYSICAL, gamepad.mask(port));
+        }
     }
 
     private synchronized void releasePhysicalInput() {
@@ -2136,7 +2279,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (acceptsGamepad() && gamepad.onKey(event)) {
-            setPhysicalButtons(gamepad.mask());
+            applyPhysicalInput();
+            return true;
+        }
+        if (overlay != null && overlay.isMenuOpen() && overlay.usesController()
+                && gamepad.isMenuPress(event)) {
+            overlay.onDismiss();
             return true;
         }
         return super.dispatchKeyEvent(event);
@@ -2145,7 +2293,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
         if (acceptsGamepad() && gamepad.onMotion(event)) {
-            setPhysicalButtons(gamepad.mask());
+            applyPhysicalInput();
             return true;
         }
         return super.dispatchGenericMotionEvent(event);
@@ -2214,6 +2362,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return;
             }
 
+            boolean freshStart = false;
             try {
                 replayMetadata = createReplayMetadata();
                 if (replayPath != null && !replayPath.isEmpty()) {
@@ -2232,6 +2381,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                     if (saved != null && !GeolithNative.unserializeState(saved)) {
                         showStatus("Could not restore the game after minimizing.");
                     }
+                    freshStart = saved == null;
                 }
             } catch (Exception exception) {
                 GeolithNative.stopGame();
@@ -2264,9 +2414,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             renderThread.start();
             audioThread.start();
             resumeState = null;
+            if (freshStart) offerAutoState();
             runOnUiThread(() -> {
                 // The menu or editor may already be open (e.g. after minimizing).
-                if (overlay.isOpen()) {
+                if (overlay.isMenuOpen()) {
                     // Preserve whether the user had already paused before opening the menu.
                     frameAdvanceGate.setPaused(true);
                 }
@@ -2304,6 +2455,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             if (permission == FrameAdvanceGate.Permission.STOP || !running) break;
 
             processStateRequests();
+            processResetRequest();
             processReplayRequests();
             syncRewindBufferMode();
             boolean rewindHandled = processRewindRequest();
@@ -2351,6 +2503,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             int playerOneMask = NeoGeoInputMapper.toLibretroMask(logicalPlayerOne);
             int playerTwoMask = NeoGeoInputMapper.toLibretroMask(logicalPlayerTwo);
+            if (servicePressFrames > 0 && cursor == null && !replayRecorder.isRecording()) {
+                servicePressFrames--;
+                playerOneMask |= LIBRETRO_TEST_BIT;
+            }
             long nativeFrame = GeolithNative.runFrame(playerOneMask, playerTwoMask);
             if (nativeFrame < 0) {
                 showStatus("Geolith stopped accepting emulated frames.");
@@ -2358,6 +2514,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 break;
             }
             lastExecutedFrameIndex = nativeFrame;
+            if (nativeFrame % 30 == 0) updateChrono(nativeFrame);
             captureRewindCheckpointIfNeeded(logicalPlayerOne, logicalPlayerTwo, nativeFrame);
             if (frameAdvanceGate.isPaused()) {
                 showStatus("Paused • Frame " + (nativeFrame + 1));
@@ -2419,7 +2576,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             long estimatedFullFrameNanos =
                     averageEmulationNanos + averageRenderNanos;
-            if (!renderEveryOtherFrame
+            if (!frameSkip) {
+                renderEveryOtherFrame = false;
+            } else if (!renderEveryOtherFrame
                     && estimatedFullFrameNanos > framePeriod * 9 / 10) {
                 renderEveryOtherFrame = true;
                 renderCounter = 0;
@@ -2467,6 +2626,13 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             canvas = surfaceHolder.lockHardwareCanvas();
             if (canvas != null) {
                 canvas.drawColor(Color.BLACK);
+                Bitmap background = backgroundBitmap;
+                if (background != null) {
+                    bitmapPaint.setFilterBitmap(true);
+                    canvas.drawBitmap(background, null,
+                            new RectF(0f, 0f, canvas.getWidth(), canvas.getHeight()),
+                            bitmapPaint);
+                }
                 int mode = screenMode;
                 float scale = Math.min((float) canvas.getWidth() / width,
                         (float) canvas.getHeight() / height);
@@ -2486,10 +2652,97 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 canvas.drawBitmap(frameBitmap, null,
                         new RectF(left, top, left + outWidth, top + outHeight),
                         bitmapPaint);
+                drawScanlines(canvas, left, top, outWidth, outHeight, height);
             }
         } catch (IllegalArgumentException | IllegalStateException ignored) {
         } finally {
             if (canvas != null) surfaceHolder.unlockCanvasAndPost(canvas);
+        }
+    }
+
+    /** Darkens the lower part of every source row, like a CRT. */
+    private void drawScanlines(Canvas canvas, float left, float top,
+                               float width, float height, int rows) {
+        int effect = videoEffect;
+        float row = height / rows;
+        if (effect == 0 || row < 2f) return;
+        scanlinePaint.setColor(effect == 1 ? 0x44000000 : 0x88000000);
+        for (int i = 0; i < rows; i++) {
+            float y = top + i * row;
+            canvas.drawRect(left, y + row * 0.6f, left + width, y + row, scanlinePaint);
+        }
+    }
+
+    private void processResetRequest() {
+        if (!resetRequested) return;
+        resetRequested = false;
+        GeolithNative.reset();
+        rewindBuffer.clear();
+        if (rewindPaused) {
+            rewindPaused = false;
+            frameAdvanceGate.setPaused(false);
+        }
+        rewindNativeFrameOffsetKnown = false;
+        rewindInitializationFailed = false;
+        audioFlushRequested = true;
+        updateFrameControlButtons();
+        showStatus("Game restarted");
+    }
+
+    /** On a fresh start, continues from the automatic state as configured. */
+    private void offerAutoState() {
+        String mode = touchSettings.autoSave();
+        if (TouchSettings.AUTOSAVE_OFF.equals(mode)) return;
+        SaveStateFile state;
+        try {
+            state = new SaveStateStore(getApplicationContext()).loadAuto(gameId());
+            if (state == null || !state.matches(replayMetadata)) return;
+        } catch (Exception exception) {
+            showStatus("The automatic save could not be read.");
+            return;
+        }
+        autoResumePending = true;
+        boolean ask = TouchSettings.AUTOSAVE_ASK.equals(mode);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (!ask) {
+                resumeAutoState(state);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Auto-save")
+                    .setMessage("¿Continuar donde lo dejaste?")
+                    .setCancelable(false)
+                    .setPositiveButton("Continuar", (dialog, which) -> resumeAutoState(state))
+                    .setNegativeButton("Empezar de nuevo",
+                            (dialog, which) -> autoResumePending = false)
+                    .show();
+        });
+    }
+
+    private void resumeAutoState(SaveStateFile state) {
+        autoResumePending = false;
+        if (!running || stateOperationPending) return;
+        stateOperationPending = true;
+        updateFrameControlButtons();
+        pendingStateLoad = state;
+        wakeRenderLoopForControl();
+    }
+
+    /** Called once the emulation threads have stopped. */
+    private void writeAutoState() {
+        if (autoResumePending || replayMetadata == null || playbackCursor != null
+                || (replayPath != null && !replayPath.isEmpty())
+                || lastExecutedFrameIndex < AUTOSAVE_MIN_FRAMES
+                || TouchSettings.AUTOSAVE_OFF.equals(touchSettings.autoSave())) return;
+        try {
+            byte[] payload = GeolithNative.serializeState();
+            if (payload == null || payload.length == 0) return;
+            new SaveStateStore(getApplicationContext()).saveAuto(gameId(),
+                    new SaveStateFile(replayMetadata, System.currentTimeMillis(), payload));
+            java.util.Arrays.fill(payload, (byte) 0);
+        } catch (Exception exception) {
+            android.util.Log.w("Geolith", "Automatic save failed", exception);
         }
     }
 
@@ -2520,7 +2773,12 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
 
             short[] samples = new short[4096];
             boolean audioPaused = false;
+            boolean volumeMuted = false;
             while (running) {
+                if (muted != volumeMuted) {
+                    volumeMuted = muted;
+                    track.setVolume(volumeMuted ? 0f : 1f);
+                }
                 boolean paused = frameAdvanceGate.isPaused();
                 if (audioFlushRequested) {
                     audioFlushRequested = false;
@@ -2638,6 +2896,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private void stopCore() {
         boolean keepState = coreStarted && !isFinishing() && playbackCursor == null
                 && (replayPath == null || replayPath.isEmpty());
+        boolean liveGame = playbackCursor == null;
         running = false;
         frameAdvanceGate.stop();
         rewindBuffer.clear();
@@ -2687,6 +2946,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             if (keepState && (renderer == null || !renderer.isAlive())) {
                 resumeState = GeolithNative.serializeState();
             }
+            if (liveGame && (renderer == null || !renderer.isAlive())) writeAutoState();
             GeolithNative.stopGame();
             coreStarted = false;
         }
@@ -2749,6 +3009,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     protected void onDestroy() {
         surfaceAvailable = false;
         stopCore();
+        InputManager manager = (InputManager) getSystemService(INPUT_SERVICE);
+        if (manager != null && deviceListener != null) {
+            manager.unregisterInputDeviceListener(deviceListener);
+        }
         super.onDestroy();
     }
 }
