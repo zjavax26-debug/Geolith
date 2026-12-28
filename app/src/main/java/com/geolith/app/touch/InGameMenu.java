@@ -17,7 +17,7 @@ import android.widget.TextView;
  * on the right. The host fills each tab with rows.
  */
 public final class InGameMenu extends FrameLayout {
-    public enum Tab { CONTROLS, DISPLAY, MOVE_LIST }
+    public enum Tab { CONTROLS, DISPLAY, MOVE_LIST, SYSTEM }
 
     public interface Host {
         void fill(InGameMenu menu, Tab tab);
@@ -54,13 +54,24 @@ public final class InGameMenu extends FrameLayout {
         LinearLayout side = new LinearLayout(context);
         side.setOrientation(LinearLayout.VERTICAL);
         sideScroll.addView(side);
-        String[] names = {"Controles", "Display", "Move List"};
+        String[] names = {"Controles", "Display", "Move List", "System"};
         for (Tab value : Tab.values()) {
             TextView button = sideButton(names[value.ordinal()], 0xff2a2a2a);
+            MenuIcon icon = new MenuIcon(value, dp(20));
+            button.setCompoundDrawables(icon, null, null, null);
+            button.setCompoundDrawablePadding(dp(10));
+            button.setGravity(Gravity.CENTER_VERTICAL);
+            button.setPadding(dp(14), 0, dp(6), 0);
             button.setOnClickListener(view -> show(value));
             tabs[value.ordinal()] = button;
             side.addView(button, sideParams());
         }
+        View separator = new View(context);
+        separator.setBackgroundColor(0xff444444);
+        LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        separatorParams.setMargins(0, dp(2), 0, dp(8));
+        side.addView(separator, separatorParams);
         TextView minimize = sideButton("Minimizar", 0xff0b2a35);
         minimize.setOnClickListener(view -> host.onMinimize());
         side.addView(minimize, sideParams());
