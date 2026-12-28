@@ -51,9 +51,14 @@ The current home screen is the **Default** theme. Its Classic/Neon **Skin** and 
 
 ## In-game controls
 
-- All touch controls are drawn over the game. **MENU** (or the Android back gesture) pauses and opens Controles, Display, Move List, Minimizar and Salir.
-- **Controles: Táctil** opens the layout editor: drag to move, resize or fade with the slider, snap to a grid, Undo, Reset and Done. A layout can apply to the system (MVS/AES) or to one game only.
-- Rewind and TAS Buttons are switched on or off only from this menu.
+- All touch controls are drawn over the game. **MENU** (or the Android back gesture) pauses and opens Controles, Display, Move List, System, Minimizar and Salir.
+- The default screen has START, COIN, LOAD, MENU, the stick and A, B, C, D. COIN is also the AES **Select** button: Geolith reads both from the same input.
+- **Software Macro** adds or removes the combination buttons (AB, AC, AD, BC, BD, CD, ABC, ABD, BCD, ABCD).
+- **Extra Button** and **Extra Button2** can Load, Save, switch between player 1 and 2, Pause, Rewind or stay hidden.
+- **Controles: Táctil** opens the layout editor over the running game: tap to select several controls, drag to move them, resize or fade with the slider, snap to a grid, Undo, Reset and Done. A layout can apply to the system (MVS/AES) or to one game only.
+- With **Usar controlador**, **Controles: Hardware** maps the gamepad per port (P1/P2) and per system or game. The first controller drives the selected player and a second one drives the other.
+- **Display**: scale, scanlines, smoothing, auto rotate, play time and a framed background picture.
+- **System**: mute, frame skip, save states, per-game auto-save, Rewind and TAS Buttons switches (off by default), the MVS service button and restart.
 
 ## Replay
 
