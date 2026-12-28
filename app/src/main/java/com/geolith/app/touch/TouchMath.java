@@ -5,7 +5,7 @@ import com.geolith.app.combo.ComboSequence;
 /** Geometry behind the stick and buttons. No Android dependencies. */
 public final class TouchMath {
     private static final float[] DEAD_ZONES = {0.45f, 0.36f, 0.28f, 0.22f, 0.15f};
-    private static final float[] MULTITOUCH_REACH = {1.0f, 1.25f, 1.4f, 1.6f};
+    private static final float[] MULTITOUCH_REACH = {1.0f, 1.5f, 1.7f, 1.95f};
 
     private TouchMath() { }
 
