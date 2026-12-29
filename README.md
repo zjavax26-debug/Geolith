@@ -51,7 +51,9 @@ The current home screen is the **Default** theme. Its Classic/Neon **Skin** and 
 
 ## In-game controls
 
-- All touch controls are drawn over the game. **MENU** (or the Android back gesture) pauses and opens Controles, Display, Move List, System, Minimizar and Salir.
+- All touch controls are drawn over the game. **MENU** (or the Android back gesture) pauses and opens Controles, Display, Move List, System, Minimizar and Salir. Only the four tabs scroll; Minimizar and Salir stay in place.
+- **Minimizar** works like the phone's Home button: the game is saved in memory and continues when you return.
+- **Sensibilidad del Stick** changes with each tap: Stick 1 to Stick 6 (the ring grows and the stick needs a longer throw), then DPAD. With **Palo Suave** off the stick only rests in the centre or on eight points.
 - The default screen has START, COIN, LOAD, MENU, the stick and A, B, C, D. COIN is also the AES **Select** button: Geolith reads both from the same input.
 - **Software Macro** adds or removes the combination buttons (AB, AC, AD, BC, BD, CD, ABC, ABD, BCD, ABCD).
 - **Extra Button** and **Extra Button2** can Load, Save, switch between player 1 and 2, Pause, Rewind or stay hidden.
@@ -59,6 +61,8 @@ The current home screen is the **Default** theme. Its Classic/Neon **Skin** and 
 - With **Usar controlador**, **Controles: Hardware** maps the gamepad per port (P1/P2) and per system or game. The first controller drives the selected player and a second one drives the other.
 - **Display**: scale, scanlines, smoothing, auto rotate, play time and a framed background picture.
 - **System**: mute, frame skip, save states, per-game auto-save, Rewind and TAS Buttons switches (off by default), the MVS service button and restart.
+- **Overclock CPU** (System) doubles the 68000 clock and is remembered for each game. It can cause glitches. Replays cannot be recorded or played while it is on.
+- **Picture in Picture** (System, off by default): leaving the game shrinks it to a floating window that keeps running, so the home screen and the ROM list stay usable. Choosing another game there replaces it.
 
 ## Replay
 

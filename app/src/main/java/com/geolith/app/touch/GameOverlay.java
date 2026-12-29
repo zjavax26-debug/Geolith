@@ -49,6 +49,10 @@ public final class GameOverlay
         void onDisplayChanged();
         void setHudVisible(boolean visible);
         void minimize();
+        boolean isPictureInPictureSupported();
+        boolean isOverclocked();
+        /** Changes the running game's CPU clock; false when it cannot change now. */
+        boolean setOverclocked(boolean enabled);
         void exit();
         /** Restarts the emulated machine. */
         void reset();
@@ -285,7 +289,24 @@ public final class GameOverlay
 
     @Override
     public void onMinimize() {
+        // Leave the game as the Home button finds it: running, with no menu on top.
+        onDismiss();
         game.minimize();
+    }
+
+    /** Closes the menu or editor, e.g. before the game shrinks or is replaced. */
+    public void closeAll() {
+        if (isEditing()) onDone();
+        else if (isMenuOpen()) onDismiss();
+    }
+
+    /** Another game was loaded into the same screen. */
+    public void onGameChanged() {
+        controls.releaseAll();
+        loadEffectiveLayout();
+        InputMappingDialog.loadEffective(settings, game.gamepad(),
+                game.systemType(), game.gameId());
+        apply();
     }
 
     @Override
@@ -321,11 +342,15 @@ public final class GameOverlay
         toggle("Palo Suave", TouchSettings.Flag.SOFT_STICK);
         toggle("Stick Trail", TouchSettings.Flag.STICK_TRAIL);
         toggle("Thumb Slide", TouchSettings.Flag.THUMB_SLIDE);
-        int sensitivity = settings.getInt(TouchSettings.Number.STICK_SENSITIVITY);
-        String[] levels = {"Stick 1", "Stick 2", "Stick 3", "Stick 4", "Stick 5"};
-        menu.action("Sensibilidad del Stick", "Stick " + sensitivity, () ->
-                choose("Sensibilidad del Stick", levels, sensitivity - 1, which ->
-                        settings.setInt(TouchSettings.Number.STICK_SENSITIVITY, which + 1)));
+        int style = TouchMath.stickStyle(
+                settings.getInt(TouchSettings.Number.STICK_SENSITIVITY));
+        // Each tap moves on, so the change is seen on the stick right away.
+        menu.action("Sensibilidad del Stick", TouchMath.stickStyleName(style), () -> {
+            settings.setInt(TouchSettings.Number.STICK_SENSITIVITY,
+                    TouchMath.nextStickStyle(style));
+            changed();
+            menu.refresh();
+        });
         chooseIndex("Buttons Multitouch", TouchSettings.Number.MULTITOUCH, MULTITOUCH);
         chooseExtra("Extra Button", 1);
         chooseExtra("Extra Button2", 2);
@@ -360,6 +385,17 @@ public final class GameOverlay
     private void fillSystem() {
         toggle("Silenciar", TouchSettings.Flag.MUTE);
         toggle("Frame Skip", TouchSettings.Flag.FRAME_SKIP);
+        if (game.isPictureInPictureSupported()) {
+            toggle("Picture in Picture", TouchSettings.Flag.PICTURE_IN_PICTURE);
+        }
+        menu.toggle("Overclock CPU (solo este juego)", game.isOverclocked(), value -> {
+            if (!game.setOverclocked(value)) {
+                toast("No se puede cambiar durante un Replay, una grabación o un Rewind.");
+                menu.refresh();
+            } else if (value) {
+                toast("Overclock activado. Si el juego falla, desactívalo.");
+            }
+        });
         menu.header("SAVE STATES");
         menu.action("Guardar estado", null, game::saveState);
         menu.action("Cargar estado", null, game::loadState);

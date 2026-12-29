@@ -65,6 +65,15 @@ public final class TouchSettings {
         return button == 1 ? "touch_extra_button" : "touch_extra_button2";
     }
 
+    /** CPU overclock is remembered for each game separately. */
+    public boolean overclock(String gameId) {
+        return preferences.getBoolean("system_overclock_" + gameId, false);
+    }
+
+    public void setOverclock(String gameId, boolean enabled) {
+        preferences.edit().putBoolean("system_overclock_" + gameId, enabled).apply();
+    }
+
     public String autoSave() {
         return getString("system_autosave", AUTOSAVE_ASK);
     }
@@ -84,7 +93,8 @@ public final class TouchSettings {
         AUTO_ROTATE("display_auto_rotate", false),
         SHOW_CHRONO("display_chrono", false),
         MUTE("system_mute", false),
-        FRAME_SKIP("system_frame_skip", true);
+        FRAME_SKIP("system_frame_skip", true),
+        PICTURE_IN_PICTURE("system_picture_in_picture", false);
 
         final String key;
         final boolean fallback;

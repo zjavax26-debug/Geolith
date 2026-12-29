@@ -13,21 +13,41 @@ import java.util.Arrays;
 public class TouchControlsLogicTest {
     @Test
     public void stickReportsEightDirectionsOutsideTheDeadZone() {
-        assertEquals(0, TouchMath.stickMask(5, 0, 100, 4));
-        assertEquals(ComboSequence.RIGHT, TouchMath.stickMask(80, 0, 100, 4));
-        assertEquals(ComboSequence.UP, TouchMath.stickMask(0, -80, 100, 4));
-        assertEquals(ComboSequence.LEFT, TouchMath.stickMask(-80, 0, 100, 4));
-        assertEquals(ComboSequence.DOWN, TouchMath.stickMask(0, 80, 100, 4));
+        assertEquals(0, TouchMath.stickMask(5, 0, 100));
+        assertEquals(ComboSequence.RIGHT, TouchMath.stickMask(80, 0, 100));
+        assertEquals(ComboSequence.UP, TouchMath.stickMask(0, -80, 100));
+        assertEquals(ComboSequence.LEFT, TouchMath.stickMask(-80, 0, 100));
+        assertEquals(ComboSequence.DOWN, TouchMath.stickMask(0, 80, 100));
         assertEquals(ComboSequence.DOWN | ComboSequence.RIGHT,
-                TouchMath.stickMask(60, 60, 100, 4));
+                TouchMath.stickMask(60, 60, 100));
         assertEquals(ComboSequence.UP | ComboSequence.LEFT,
-                TouchMath.stickMask(-60, -60, 100, 4));
+                TouchMath.stickMask(-60, -60, 100));
     }
 
     @Test
-    public void higherSensitivityHasASmallerDeadZone() {
-        assertEquals(0, TouchMath.stickMask(20, 0, 100, 1));
-        assertEquals(ComboSequence.RIGHT, TouchMath.stickMask(20, 0, 100, 5));
+    public void stickStylesGrowTheRingThenBecomeADpad() {
+        float previous = 0f;
+        for (int style = 1; style <= TouchMath.STICK_LEVELS; style++) {
+            assertTrue(TouchMath.stickRadius(style) > previous);
+            previous = TouchMath.stickRadius(style);
+        }
+        assertEquals("Stick 1", TouchMath.stickStyleName(1));
+        assertEquals("DPAD", TouchMath.stickStyleName(TouchMath.STICK_DPAD));
+        assertEquals(TouchMath.STICK_DPAD, TouchMath.nextStickStyle(TouchMath.STICK_LEVELS));
+        assertEquals(1, TouchMath.nextStickStyle(TouchMath.STICK_DPAD));
+    }
+
+    @Test
+    public void eightWayStickRestsOnlyOnEightPoints() {
+        float[] centre = TouchMath.stickDirection(0);
+        assertEquals(0f, centre[0], 0f);
+        assertEquals(0f, centre[1], 0f);
+        float[] up = TouchMath.stickDirection(ComboSequence.UP);
+        assertEquals(0f, up[0], 0f);
+        assertEquals(-1f, up[1], 0f);
+        float[] downLeft = TouchMath.stickDirection(ComboSequence.DOWN | ComboSequence.LEFT);
+        assertEquals(-0.7071f, downLeft[0], 0.001f);
+        assertEquals(0.7071f, downLeft[1], 0.001f);
     }
 
     @Test

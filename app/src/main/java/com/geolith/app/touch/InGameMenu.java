@@ -50,10 +50,15 @@ public final class InGameMenu extends FrameLayout {
         panel.setPadding(dp(8), dp(8), dp(8), dp(8));
         panel.setClickable(true);
 
-        ScrollView sideScroll = new ScrollView(context);
+        // Only the tabs scroll; Minimizar and Salir stay at the bottom.
         LinearLayout side = new LinearLayout(context);
         side.setOrientation(LinearLayout.VERTICAL);
-        sideScroll.addView(side);
+        ScrollView tabScroll = new ScrollView(context);
+        LinearLayout tabList = new LinearLayout(context);
+        tabList.setOrientation(LinearLayout.VERTICAL);
+        tabScroll.addView(tabList);
+        side.addView(tabScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         String[] names = {"Controles", "Display", "Move List", "System"};
         for (Tab value : Tab.values()) {
             TextView button = sideButton(names[value.ordinal()], 0xff2a2a2a);
@@ -64,7 +69,7 @@ public final class InGameMenu extends FrameLayout {
             button.setPadding(dp(14), 0, dp(6), 0);
             button.setOnClickListener(view -> show(value));
             tabs[value.ordinal()] = button;
-            side.addView(button, sideParams());
+            tabList.addView(button, sideParams());
         }
         View separator = new View(context);
         separator.setBackgroundColor(0xff444444);
@@ -78,7 +83,7 @@ public final class InGameMenu extends FrameLayout {
         TextView exit = sideButton("Salir", 0xff0b2a35);
         exit.setOnClickListener(view -> host.onExit());
         side.addView(exit, sideParams());
-        panel.addView(sideScroll, new LinearLayout.LayoutParams(
+        panel.addView(side, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         View divider = new View(context);

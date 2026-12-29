@@ -25,6 +25,8 @@ static char g_system_type[8] = "aes";
 static char g_region[8] = "eu";
 static bool g_initialized;
 static bool g_game_loaded;
+static bool g_overclock;
+static bool g_variables_changed;
 static char g_last_error[512];
 
 static uint32_t g_frame[FRAME_MAX_WIDTH * FRAME_MAX_HEIGHT];
@@ -78,7 +80,7 @@ static const char *core_option_value(const char *key) {
     if (!strcmp(key, "geolith_palette")) return "resnet";
     if (!strcmp(key, "geolith_aspect")) return "4:3";
     if (!strcmp(key, "geolith_sprlimit")) return "96";
-    if (!strcmp(key, "geolith_oc")) return "off";
+    if (!strcmp(key, "geolith_oc")) return g_overclock ? "on" : "off";
     if (!strcmp(key, "geolith_disable_adpcm_wrap")) return "off";
     if (!strcmp(key, "geolith_cd_speed_hack")) return "disabled";
     if (!strcmp(key, "geolith_cd_dma_len_limit")) return "disabled";
@@ -112,7 +114,8 @@ static bool core_environment(unsigned command, void *data) {
             return variable->value != NULL;
         }
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
-            if (data) *(bool *)data = false;
+            if (data) *(bool *)data = g_variables_changed;
+            g_variables_changed = false;
             return true;
         case RETRO_ENVIRONMENT_GET_LANGUAGE:
             if (data) *(unsigned *)data = RETRO_LANGUAGE_ENGLISH;
@@ -499,6 +502,18 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetFrameRate(
 }
 
 
+
+/* Called before a game loads, or from the emulation thread between frames. */
+JNIEXPORT void JNICALL
+Java_com_geolith_app_emu_GeolithNative_nativeSetOverclock(
+        JNIEnv *env, jclass clazz, jboolean enabled) {
+    (void)env;
+    (void)clazz;
+    bool overclock = enabled == JNI_TRUE;
+    if (overclock == g_overclock) return;
+    g_overclock = overclock;
+    g_variables_changed = true;
+}
 
 JNIEXPORT void JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeReset(
