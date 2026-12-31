@@ -1974,9 +1974,9 @@ public final class MainActivity extends Activity {
         int height = Math.abs(signedHeight);
         boolean topDown = signedHeight < 0;
         long rowStride = ((((long) width * bitsPerPixel) + 31L) / 32L) * 4L;
-        long pixelEnd = (long) pixelOffset + rowStride * height;
-        if (pixelOffset < 14L + dibSize || pixelEnd > bytes.length
-                || rowStride <= 0L) return null;
+        if (pixelOffset < 14L + dibSize || pixelOffset > bytes.length
+                || rowStride <= 0L
+                || rowStride > ((long) bytes.length - pixelOffset) / height) return null;
 
         int[] palette = null;
         if (bitsPerPixel == 8) {
