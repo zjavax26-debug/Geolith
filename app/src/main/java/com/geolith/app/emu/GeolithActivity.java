@@ -134,8 +134,8 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     private volatile boolean autoResumePending;
     private AlertDialog autoStateDialog;
     /** CPU overclock asked for, and what the emulation thread last applied. */
-    private volatile boolean overclocked;
-    private boolean overclockApplied;
+    private volatile int overclock = 100;
+    private int overclockApplied = 100;
     private volatile boolean pictureInPicture;
     /** Set while this screen opens another one, which must not shrink the game. */
     private boolean pictureInPictureSuppressed;
@@ -583,9 +583,9 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 return GeolithActivity.this.isPictureInPictureSupported();
             }
             @Override public void exit() { exitGame(); }
-            @Override public boolean isOverclocked() { return overclocked; }
-            @Override public boolean setOverclocked(boolean enabled) {
-                return GeolithActivity.this.setOverclocked(enabled);
+            @Override public int overclock() { return overclock; }
+            @Override public boolean setOverclock(int percent) {
+                return GeolithActivity.this.setOverclock(percent);
             }
             @Override public void reset() { requestReset(); }
             @Override public void pressService() { requestServicePress(); }
@@ -2243,7 +2243,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Press CONTINUE and finish the current operation before recording.");
             return;
         }
-        if (overclocked) {
+        if (overclock != 100) {
             showStatus("Desactiva Overclock CPU para grabar un Replay.");
             return;
         }
@@ -2289,7 +2289,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
             showStatus("Stop the current Replay before starting another playback.");
             return;
         }
-        if (overclocked) {
+        if (overclock != 100) {
             showStatus("Desactiva Overclock CPU para reproducir un Replay.");
             return;
         }
@@ -2531,10 +2531,10 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
                 openBiosDocumentForCore();
                 int biosFd = biosDescriptor != null ? biosDescriptor.getFd() : -1;
                 // A Replay only plays back correctly at the normal clock.
-                overclocked = (replayPath == null || replayPath.isEmpty())
-                        && touchSettings.overclock(gameId());
-                GeolithNative.setOverclock(overclocked);
-                overclockApplied = overclocked;
+                overclock = replayPath == null || replayPath.isEmpty()
+                        ? touchSettings.overclock(gameId()) : 100;
+                GeolithNative.setOverclock(overclock);
+                overclockApplied = overclock;
                 loaded = GeolithNative.startGame(
                         neoPath, systemDirectory, saveDirectory, systemType, region, biosFd);
             } catch (Exception exception) {
@@ -2884,7 +2884,7 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
     }
 
     private void processOverclockChange() {
-        boolean wanted = overclocked;
+        int wanted = overclock;
         if (wanted == overclockApplied) return;
         overclockApplied = wanted;
         GeolithNative.setOverclock(wanted);
@@ -2895,14 +2895,14 @@ public final class GeolithActivity extends Activity implements SurfaceHolder.Cal
         updateFrameControlButtons();
     }
 
-    private boolean setOverclocked(boolean enabled) {
+    private boolean setOverclock(int percent) {
         if (playbackCursor != null || replayRecorder.isRecording() || recordStartRequested
                 || playLastRequested || tasTakeoverPlayer != 0
                 || rewindRequested || rewindPaused) {
             return false;
         }
-        touchSettings.setOverclock(gameId(), enabled);
-        overclocked = enabled;
+        touchSettings.setOverclock(gameId(), percent);
+        overclock = percent;
         wakeRenderLoopForControl();
         return true;
     }

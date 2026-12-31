@@ -38,6 +38,17 @@ public class TouchControlsLogicTest {
     }
 
     @Test
+    public void overclockCyclesThroughItsLevels() {
+        int level = 100;
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            names.append(TouchSettings.overclockName(level)).append(' ');
+            level = TouchSettings.nextOverclock(level);
+        }
+        assertEquals("Apagado 125% 150% 175% 200% Apagado ", names.toString());
+    }
+
+    @Test
     public void eightWayStickRestsOnlyOnEightPoints() {
         float[] centre = TouchMath.stickDirection(0);
         assertEquals(0f, centre[0], 0f);

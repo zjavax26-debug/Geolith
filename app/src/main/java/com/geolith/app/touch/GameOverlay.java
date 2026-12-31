@@ -50,9 +50,10 @@ public final class GameOverlay
         void setHudVisible(boolean visible);
         void minimize();
         boolean isPictureInPictureSupported();
-        boolean isOverclocked();
+        /** The running game's CPU clock in percent; 100 is normal. */
+        int overclock();
         /** Changes the running game's CPU clock; false when it cannot change now. */
-        boolean setOverclocked(boolean enabled);
+        boolean setOverclock(int percent);
         void exit();
         /** Restarts the emulated machine. */
         void reset();
@@ -388,12 +389,13 @@ public final class GameOverlay
         if (game.isPictureInPictureSupported()) {
             toggle("Picture in Picture", TouchSettings.Flag.PICTURE_IN_PICTURE);
         }
-        menu.toggle("Overclock CPU (solo este juego)", game.isOverclocked(), value -> {
-            if (!game.setOverclocked(value)) {
-                toast("No se puede cambiar durante un Replay, una grabación o un Rewind.");
+        int overclock = game.overclock();
+        menu.action("Overclock CPU (solo este juego)",
+                TouchSettings.overclockName(overclock), () -> {
+            if (game.setOverclock(TouchSettings.nextOverclock(overclock))) {
                 menu.refresh();
-            } else if (value) {
-                toast("Overclock activado. Si el juego falla, desactívalo.");
+            } else {
+                toast("No se puede cambiar durante un Replay, una grabación o un Rewind.");
             }
         });
         menu.header("SAVE STATES");

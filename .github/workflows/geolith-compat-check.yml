@@ -52,6 +52,9 @@ jobs:
       - name: Enable in-memory BIOS loading for SAF descriptors
         run: python3 patches/geolith/apply-bios-from-memory.py
 
+      - name: Add selectable CPU overclock levels
+        run: python3 patches/geolith/apply-overclock-levels.py
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"

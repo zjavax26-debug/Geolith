@@ -61,7 +61,7 @@ The current home screen is the **Default** theme. Its Classic/Neon **Skin** and 
 - With **Usar controlador**, **Controles: Hardware** maps the gamepad per port (P1/P2) and per system or game. The first controller drives the selected player and a second one drives the other.
 - **Display**: scale, scanlines, smoothing, auto rotate, play time and a framed background picture.
 - **System**: mute, frame skip, save states, per-game auto-save, Rewind and TAS Buttons switches (off by default), the MVS service button and restart.
-- **Overclock CPU** (System) doubles the 68000 clock and is remembered for each game. It can cause glitches. Replays cannot be recorded or played while it is on.
+- **Overclock CPU** (System) runs the 68000 at 125%, 150%, 175% or 200% and is remembered for each game. It does not speed the game up: it reduces the slowdown the original hardware had in busy scenes. It can cause glitches. Replays cannot be recorded or played while it is on. The levels need `patches/geolith/apply-overclock-levels.py`, which the workflows run.
 - **Picture in Picture** (System, off by default): leaving the game shrinks it to a floating window that keeps running, so the home screen and the ROM list stay usable. Choosing another game there replaces it.
 
 ## Replay

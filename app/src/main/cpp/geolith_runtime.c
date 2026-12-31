@@ -25,7 +25,9 @@ static char g_system_type[8] = "aes";
 static char g_region[8] = "eu";
 static bool g_initialized;
 static bool g_game_loaded;
-static bool g_overclock;
+/* 68000 clock as a percentage of the console's, and its core option text. */
+static int g_overclock = 100;
+static char g_overclock_value[8] = "off";
 static bool g_variables_changed;
 static char g_last_error[512];
 
@@ -80,7 +82,7 @@ static const char *core_option_value(const char *key) {
     if (!strcmp(key, "geolith_palette")) return "resnet";
     if (!strcmp(key, "geolith_aspect")) return "4:3";
     if (!strcmp(key, "geolith_sprlimit")) return "96";
-    if (!strcmp(key, "geolith_oc")) return g_overclock ? "on" : "off";
+    if (!strcmp(key, "geolith_oc")) return g_overclock_value;
     if (!strcmp(key, "geolith_disable_adpcm_wrap")) return "off";
     if (!strcmp(key, "geolith_cd_speed_hack")) return "disabled";
     if (!strcmp(key, "geolith_cd_dma_len_limit")) return "disabled";
@@ -506,12 +508,20 @@ Java_com_geolith_app_emu_GeolithNative_nativeGetFrameRate(
 /* Called before a game loads, or from the emulation thread between frames. */
 JNIEXPORT void JNICALL
 Java_com_geolith_app_emu_GeolithNative_nativeSetOverclock(
-        JNIEnv *env, jclass clazz, jboolean enabled) {
+        JNIEnv *env, jclass clazz, jint percent) {
     (void)env;
     (void)clazz;
-    bool overclock = enabled == JNI_TRUE;
+    int overclock = percent < 100 ? 100 : percent > 200 ? 200 : (int)percent;
     if (overclock == g_overclock) return;
     g_overclock = overclock;
+    /* "off" and "on" are the core's own values for 100% and 200%. */
+    if (overclock == 100) {
+        strcpy(g_overclock_value, "off");
+    } else if (overclock == 200) {
+        strcpy(g_overclock_value, "on");
+    } else {
+        snprintf(g_overclock_value, sizeof(g_overclock_value), "%d", overclock);
+    }
     g_variables_changed = true;
 }
 

@@ -12,6 +12,10 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := retro
 LOCAL_SRC_FILES := $(SOURCES_C)
 LOCAL_CFLAGS := -O3 -fomit-frame-pointer -DANDROID -D__LIBRETRO__ -DZ7_ST $(INCFLAGS) $(FLAGS) -ffunction-sections -fdata-sections
+# The 68000 core arms a setjmp() trap on every instruction. Android's setjmp()
+# saves the signal mask with a system call, as BSD's does, so select the core's
+# BSD path, which uses _setjmp(). Without it games slow down, more so overclocked.
+LOCAL_CFLAGS += -D_BSD_SETJMP_H
 LOCAL_LDFLAGS := -Wl,-version-script=$(CORE_DIR)/libretro/link.T -Wl,--gc-sections
 LOCAL_LDLIBS := -lz -llog
 include $(BUILD_SHARED_LIBRARY)

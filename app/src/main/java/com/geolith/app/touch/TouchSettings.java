@@ -65,13 +65,31 @@ public final class TouchSettings {
         return button == 1 ? "touch_extra_button" : "touch_extra_button2";
     }
 
-    /** CPU overclock is remembered for each game separately. */
-    public boolean overclock(String gameId) {
-        return preferences.getBoolean("system_overclock_" + gameId, false);
+    /** CPU clock levels, in percent of the console's 68000 clock. */
+    private static final int[] OVERCLOCK_LEVELS = {100, 125, 150, 175, 200};
+
+    /** The level after this one: 100% to 200%, then 100% again. */
+    public static int nextOverclock(int percent) {
+        for (int level : OVERCLOCK_LEVELS) {
+            if (level > percent) return level;
+        }
+        return OVERCLOCK_LEVELS[0];
     }
 
-    public void setOverclock(String gameId, boolean enabled) {
-        preferences.edit().putBoolean("system_overclock_" + gameId, enabled).apply();
+    public static String overclockName(int percent) {
+        return percent <= OVERCLOCK_LEVELS[0] ? "Apagado" : percent + "%";
+    }
+
+    /** CPU overclock is remembered for each game separately. */
+    public int overclock(String gameId) {
+        String key = "system_overclock_percent_" + gameId;
+        if (preferences.contains(key)) return preferences.getInt(key, 100);
+        // The former on/off switch meant double speed.
+        return preferences.getBoolean("system_overclock_" + gameId, false) ? 200 : 100;
+    }
+
+    public void setOverclock(String gameId, int percent) {
+        preferences.edit().putInt("system_overclock_percent_" + gameId, percent).apply();
     }
 
     public String autoSave() {

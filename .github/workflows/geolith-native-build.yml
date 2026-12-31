@@ -58,6 +58,9 @@ jobs:
       - name: Enable in-memory BIOS loading for SAF descriptors
         run: python3 patches/geolith/apply-bios-from-memory.py
 
+      - name: Add selectable CPU overclock levels
+        run: python3 patches/geolith/apply-overclock-levels.py
+
       - name: Build Geolith ARM64 Android core
         run: |
           "$ANDROID_NDK_HOME/ndk-build" \
