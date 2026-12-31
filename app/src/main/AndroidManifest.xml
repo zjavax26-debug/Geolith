@@ -25,9 +25,11 @@
 
         <activity
             android:name=".emu.GeolithActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:enableOnBackInvokedCallback="false"
             android:exported="false"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
 

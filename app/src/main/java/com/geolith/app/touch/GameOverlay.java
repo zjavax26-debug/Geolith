@@ -3,6 +3,8 @@ package com.geolith.app.touch;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.text.InputType;
@@ -14,6 +16,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,7 +49,17 @@ public final class GameOverlay
         void onDisplayChanged();
         void setHudVisible(boolean visible);
         void minimize();
+        boolean isPictureInPictureSupported();
+        boolean isOverclocked();
+        /** Changes the running game's CPU clock; false when it cannot change now. */
+        boolean setOverclocked(boolean enabled);
         void exit();
+        /** Restarts the emulated machine. */
+        void reset();
+        /** MVS only: presses the cabinet's test (service) button. */
+        void pressService();
+        void pickImage();
+        GamepadInput gamepad();
     }
 
     private static final String MACROS_KEY = "touch_macros";
@@ -54,8 +67,15 @@ public final class GameOverlay
     private static final String[] MULTITOUCH = {"Off", "Bajo", "Medio", "Alto"};
     private static final String[] SCREEN_MODES = {"Ajustar", "4:3", "Estirar", "Píxel entero"};
     private static final String[] EXTRA_IDS = {TouchSettings.EXTRA_LOAD, TouchSettings.EXTRA_SAVE,
-            TouchSettings.EXTRA_PAUSE, TouchSettings.EXTRA_REWIND, TouchSettings.EXTRA_NONE};
-    private static final String[] EXTRA_NAMES = {"Load", "Save", "Pause", "Rewind", "Ninguno"};
+            TouchSettings.EXTRA_PLAYER, TouchSettings.EXTRA_PAUSE, TouchSettings.EXTRA_REWIND,
+            TouchSettings.EXTRA_NONE};
+    private static final String[] EXTRA_NAMES =
+            {"Load", "Save", "Cambiar J1 / J2", "Pause", "Rewind", "Ninguno"};
+    private static final String[] EFFECTS = {"Ninguno", "Scanlines suaves", "Scanlines"};
+    private static final String[] AUTOSAVE_IDS = {TouchSettings.AUTOSAVE_ASK,
+            TouchSettings.AUTOSAVE_ALWAYS, TouchSettings.AUTOSAVE_OFF};
+    private static final String[] AUTOSAVE_NAMES = {"Preguntar", "Siempre", "No"};
+    private static final String BACKGROUND_TARGET_KEY = "display_background_target";
     private static final int DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert;
 
     private final Activity activity;
@@ -85,8 +105,11 @@ public final class GameOverlay
         editor.setGrid(settings.getInt(TouchSettings.Number.GRID));
         editor.setVisibility(View.GONE);
         float density = activity.getResources().getDisplayMetrics().density;
-        root.addView(editor, new FrameLayout.LayoutParams(
-                Math.round(360 * density), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        FrameLayout.LayoutParams editorParams = new FrameLayout.LayoutParams(
+                Math.round(360 * density), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        editorParams.bottomMargin = Math.round(48 * density);
+        root.addView(editor, editorParams);
 
         menu = new InGameMenu(material, this);
         menu.setVisibility(View.GONE);
@@ -94,6 +117,8 @@ public final class GameOverlay
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         loadEffectiveLayout();
+        InputMappingDialog.loadEffective(settings, game.gamepad(),
+                game.systemType(), game.gameId());
         apply();
     }
 
@@ -108,6 +133,10 @@ public final class GameOverlay
 
     public boolean isEditing() {
         return editingKey != null;
+    }
+
+    public boolean isMenuOpen() {
+        return menu.getVisibility() == View.VISIBLE;
     }
 
     public boolean usesController() {
@@ -138,21 +167,72 @@ public final class GameOverlay
                 settings.getInt(TouchSettings.Number.MULTITOUCH),
                 settings.getInt(TouchSettings.Number.CONTROLS_OPACITY));
 
+        List<String> macros = macros();
+        controls.setMacroOrder(macros);
         boolean pad = !usesController() || isEditing();
         for (ControlLayout.Spec spec : ControlLayout.specs()) {
             if (spec.kind != ControlLayout.Kind.ACTION) controls.setElementVisible(spec.id, pad);
         }
-        List<String> macros = macros();
         for (String id : ControlLayout.MACRO_IDS) {
             controls.setElementVisible(id, pad && macros.contains(id));
         }
-        String extra = settings.extraAction();
-        controls.setElementVisible(ControlLayout.EXTRA, !TouchSettings.EXTRA_NONE.equals(extra));
-        controls.setElementLabel(ControlLayout.EXTRA, extra.toUpperCase(Locale.ROOT));
+        applyExtra(1, ControlLayout.EXTRA);
+        applyExtra(2, ControlLayout.EXTRA2);
         controls.setElementVisible(ControlLayout.REWIND, game.isRewindEnabled());
         controls.setElementVisible(ControlLayout.CONTINUE, game.isRewindEnabled());
         for (String id : ControlLayout.TAS_IDS) {
             controls.setElementVisible(id, game.isTasEnabled());
+        }
+    }
+
+    private void applyExtra(int button, String id) {
+        String extra = settings.extraAction(button);
+        controls.setElementVisible(id, !TouchSettings.EXTRA_NONE.equals(extra));
+        // The player button shows who is being controlled right now.
+        controls.setElementLabel(id, TouchSettings.EXTRA_PLAYER.equals(extra)
+                ? "P" + game.player() : extra.toUpperCase(Locale.ROOT));
+    }
+
+    private void runExtra(int button) {
+        String extra = settings.extraAction(button);
+        if (TouchSettings.EXTRA_LOAD.equals(extra)) game.loadState();
+        else if (TouchSettings.EXTRA_SAVE.equals(extra)) game.saveState();
+        else if (TouchSettings.EXTRA_PLAYER.equals(extra)) swapPlayer();
+        else if (TouchSettings.EXTRA_PAUSE.equals(extra)) game.togglePause();
+        else if (TouchSettings.EXTRA_REWIND.equals(extra)) {
+            if (game.isRewindEnabled()) game.onControl(ControlLayout.REWIND);
+            else toast("Activa Rewind en System.");
+        }
+    }
+
+    private void swapPlayer() {
+        int before = game.player();
+        game.setPlayer(before == 1 ? 2 : 1);
+        if (game.player() == before) {
+            toast("No se puede cambiar de jugador durante un Replay.");
+            return;
+        }
+        controls.releaseAll();
+        apply();
+        toast("Ahora controlas al Jugador " + game.player());
+    }
+
+    /** A command key of a physical controller. */
+    public void onCommand(HardwareMap.Action action) {
+        if (action == HardwareMap.Action.MENU) {
+            if (isMenuOpen()) onDismiss();
+            else openMenu();
+            return;
+        }
+        if (isOpen()) return;
+        if (action == HardwareMap.Action.SWAP) swapPlayer();
+        else if (action == HardwareMap.Action.SAVE) game.saveState();
+        else if (action == HardwareMap.Action.LOAD) game.loadState();
+        else if (action == HardwareMap.Action.EXIT) {
+            dialog().setTitle("¿Salir del juego?")
+                    .setPositiveButton("Salir", (d, which) -> game.exit())
+                    .setNegativeButton("Cancelar", null)
+                    .show();
         }
     }
 
@@ -168,14 +248,9 @@ public final class GameOverlay
         if (ControlLayout.MENU.equals(id)) {
             openMenu();
         } else if (ControlLayout.EXTRA.equals(id)) {
-            String extra = settings.extraAction();
-            if (TouchSettings.EXTRA_LOAD.equals(extra)) game.loadState();
-            else if (TouchSettings.EXTRA_SAVE.equals(extra)) game.saveState();
-            else if (TouchSettings.EXTRA_PAUSE.equals(extra)) game.togglePause();
-            else if (TouchSettings.EXTRA_REWIND.equals(extra)) {
-                if (game.isRewindEnabled()) game.onControl(ControlLayout.REWIND);
-                else toast("Activa Rewind en el menú.");
-            }
+            runExtra(1);
+        } else if (ControlLayout.EXTRA2.equals(id)) {
+            runExtra(2);
         } else {
             game.onControl(id);
         }
@@ -214,7 +289,24 @@ public final class GameOverlay
 
     @Override
     public void onMinimize() {
+        // Leave the game as the Home button finds it: running, with no menu on top.
+        onDismiss();
         game.minimize();
+    }
+
+    /** Closes the menu or editor, e.g. before the game shrinks or is replaced. */
+    public void closeAll() {
+        if (isEditing()) onDone();
+        else if (isMenuOpen()) onDismiss();
+    }
+
+    /** Another game was loaded into the same screen. */
+    public void onGameChanged() {
+        controls.releaseAll();
+        loadEffectiveLayout();
+        InputMappingDialog.loadEffective(settings, game.gamepad(),
+                game.systemType(), game.gameId());
+        apply();
     }
 
     @Override
@@ -226,19 +318,92 @@ public final class GameOverlay
     public void fill(InGameMenu view, InGameMenu.Tab tab) {
         if (tab == InGameMenu.Tab.CONTROLS) fillControls();
         else if (tab == InGameMenu.Tab.DISPLAY) fillDisplay();
+        else if (tab == InGameMenu.Tab.SYSTEM) fillSystem();
         else fillMoveList();
     }
 
     private void fillControls() {
         toggle("Usar controlador", TouchSettings.Flag.USE_CONTROLLER);
         menu.header("MAPPING");
+        if (usesController()) {
+            menu.action("Controles: Hardware", null, this::mapController);
+            return;
+        }
         menu.action("Controles: Táctil", null, this::askEditTarget);
         menu.action("Software Macro", macroSummary(), this::pickMacro);
         menu.action("Jugador", "P" + game.player(), () -> {
-            game.setPlayer(game.player() == 1 ? 2 : 1);
+            swapPlayer();
             menu.refresh();
         });
-        menu.header("PARTIDA");
+        menu.header("TOUCH");
+        toggle("Vibrar", TouchSettings.Flag.VIBRATE);
+        choosePercent("Vibration Power", TouchSettings.Number.VIBRATION_POWER);
+        chooseIndex("Vibration Motor", TouchSettings.Number.VIBRATION_MOTOR, MOTORS);
+        toggle("Palo Suave", TouchSettings.Flag.SOFT_STICK);
+        toggle("Stick Trail", TouchSettings.Flag.STICK_TRAIL);
+        toggle("Thumb Slide", TouchSettings.Flag.THUMB_SLIDE);
+        int style = TouchMath.stickStyle(
+                settings.getInt(TouchSettings.Number.STICK_SENSITIVITY));
+        // Each tap moves on, so the change is seen on the stick right away.
+        menu.action("Sensibilidad del Stick", TouchMath.stickStyleName(style), () -> {
+            settings.setInt(TouchSettings.Number.STICK_SENSITIVITY,
+                    TouchMath.nextStickStyle(style));
+            changed();
+            menu.refresh();
+        });
+        chooseIndex("Buttons Multitouch", TouchSettings.Number.MULTITOUCH, MULTITOUCH);
+        chooseExtra("Extra Button", 1);
+        chooseExtra("Extra Button2", 2);
+    }
+
+    private void chooseExtra(String title, int button) {
+        int current = Math.max(0,
+                Arrays.asList(EXTRA_IDS).indexOf(settings.extraAction(button)));
+        menu.action(title, EXTRA_NAMES[current], () ->
+                choose(title, EXTRA_NAMES, current, which ->
+                        settings.setExtraAction(button, EXTRA_IDS[which])));
+    }
+
+    private void mapController() {
+        new InputMappingDialog(activity, settings, game.gamepad(),
+                game.systemType(), game.gameId(), menu::refresh).show();
+    }
+
+    private void fillDisplay() {
+        menu.header("PANTALLA");
+        chooseIndex("Escala", TouchSettings.Number.SCREEN_MODE, SCREEN_MODES);
+        chooseIndex("Efectos", TouchSettings.Number.EFFECT, EFFECTS);
+        toggle("Imagen suavizada", TouchSettings.Flag.SMOOTH_VIDEO);
+        toggle("Auto Rotate", TouchSettings.Flag.AUTO_ROTATE);
+        toggle("Show Chrono", TouchSettings.Flag.SHOW_CHRONO);
+        menu.action("Background", null, this::chooseBackground);
+        menu.header("CONTROLES");
+        choosePercent("Opacidad de controles", TouchSettings.Number.CONTROLS_OPACITY);
+        toggle("Mensajes en pantalla", TouchSettings.Flag.SHOW_MESSAGES);
+    }
+
+    private void fillSystem() {
+        toggle("Silenciar", TouchSettings.Flag.MUTE);
+        toggle("Frame Skip", TouchSettings.Flag.FRAME_SKIP);
+        if (game.isPictureInPictureSupported()) {
+            toggle("Picture in Picture", TouchSettings.Flag.PICTURE_IN_PICTURE);
+        }
+        menu.toggle("Overclock CPU (solo este juego)", game.isOverclocked(), value -> {
+            if (!game.setOverclocked(value)) {
+                toast("No se puede cambiar durante un Replay, una grabación o un Rewind.");
+                menu.refresh();
+            } else if (value) {
+                toast("Overclock activado. Si el juego falla, desactívalo.");
+            }
+        });
+        menu.header("SAVE STATES");
+        menu.action("Guardar estado", null, game::saveState);
+        menu.action("Cargar estado", null, game::loadState);
+        int mode = Math.max(0, Arrays.asList(AUTOSAVE_IDS).indexOf(settings.autoSave()));
+        menu.action("Auto-save", AUTOSAVE_NAMES[mode], () ->
+                choose("Auto-save", AUTOSAVE_NAMES, mode, which ->
+                        settings.setAutoSave(AUTOSAVE_IDS[which])));
+        menu.header("INTERRUPTORES");
         menu.toggle("Rewind", game.isRewindEnabled(), value -> {
             game.setRewindEnabled(value);
             apply();
@@ -247,33 +412,86 @@ public final class GameOverlay
             game.setTasEnabled(value);
             apply();
         });
-        menu.action("Guardar estado", null, game::saveState);
-        menu.action("Cargar estado", null, game::loadState);
-        menu.header("TOUCH");
-        toggle("Vibrar", TouchSettings.Flag.VIBRATE);
-        choosePercent("Vibration Power", TouchSettings.Number.VIBRATION_POWER);
-        chooseIndex("Vibration Motor", TouchSettings.Number.VIBRATION_MOTOR, MOTORS);
-        toggle("Palo Suave", TouchSettings.Flag.SOFT_STICK);
-        toggle("Stick Trail", TouchSettings.Flag.STICK_TRAIL);
-        toggle("Thumb Slide", TouchSettings.Flag.THUMB_SLIDE);
-        int sensitivity = settings.getInt(TouchSettings.Number.STICK_SENSITIVITY);
-        String[] levels = {"Stick 1", "Stick 2", "Stick 3", "Stick 4", "Stick 5"};
-        menu.action("Sensibilidad del Stick", "Stick " + sensitivity, () ->
-                choose("Sensibilidad del Stick", levels, sensitivity - 1, which ->
-                        settings.setInt(TouchSettings.Number.STICK_SENSITIVITY, which + 1)));
-        chooseIndex("Buttons Multitouch", TouchSettings.Number.MULTITOUCH, MULTITOUCH);
-        int extra = Math.max(0, Arrays.asList(EXTRA_IDS).indexOf(settings.extraAction()));
-        menu.action("Extra Button", EXTRA_NAMES[extra], () ->
-                choose("Extra Button", EXTRA_NAMES, extra, which ->
-                        settings.setExtraAction(EXTRA_IDS[which])));
+        if ("mvs".equalsIgnoreCase(game.systemType())) {
+            menu.action("Servicio", null, () -> {
+                onDismiss();
+                game.pressService();
+            });
+        }
+        menu.action("Reiniciar", null, () -> dialog()
+                .setTitle("¿Reiniciar el juego?")
+                .setMessage("Se perderá el progreso que no esté guardado.")
+                .setPositiveButton("Reiniciar", (d, which) -> {
+                    onDismiss();
+                    game.reset();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show());
     }
 
-    private void fillDisplay() {
-        menu.header("PANTALLA");
-        chooseIndex("Tamaño de imagen", TouchSettings.Number.SCREEN_MODE, SCREEN_MODES);
-        toggle("Suavizado", TouchSettings.Flag.SMOOTH_VIDEO);
-        choosePercent("Opacidad de controles", TouchSettings.Number.CONTROLS_OPACITY);
-        toggle("Mensajes en pantalla", TouchSettings.Flag.SHOW_MESSAGES);
+    // ----- Background -----
+
+    private void chooseBackground() {
+        String gameName = "game-" + game.gameId();
+        List<String> names = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        names.add("Elegir imagen (todos los juegos)");
+        actions.add(() -> pickBackground(BackgroundImages.GENERAL));
+        names.add("Elegir imagen (solo " + game.gameId().toUpperCase(Locale.ROOT) + ")");
+        actions.add(() -> pickBackground(gameName));
+        if (BackgroundImages.exists(activity, BackgroundImages.GENERAL)) {
+            names.add("Quitar la general");
+            actions.add(() -> removeBackground(BackgroundImages.GENERAL));
+        }
+        if (BackgroundImages.exists(activity, gameName)) {
+            names.add("Quitar la de este juego");
+            actions.add(() -> removeBackground(gameName));
+        }
+        dialog().setTitle("Background — landscape")
+                .setItems(names.toArray(new String[0]),
+                        (d, which) -> actions.get(which).run())
+                .show();
+    }
+
+    private void pickBackground(String target) {
+        settings.setString(BACKGROUND_TARGET_KEY, target);
+        game.pickImage();
+    }
+
+    private void removeBackground(String target) {
+        BackgroundImages.remove(activity, target);
+        game.onDisplayChanged();
+    }
+
+    /** The system picker returned an image: let the user frame it. */
+    public void onImagePicked(Uri uri) {
+        String target = settings.getString(BACKGROUND_TARGET_KEY, BackgroundImages.GENERAL);
+        Bitmap image;
+        try {
+            image = BackgroundImages.decode(activity, uri);
+        } catch (IOException | RuntimeException exception) {
+            toast("No se pudo abrir esa imagen.");
+            return;
+        }
+        BackgroundFramer framer = new BackgroundFramer(activity, image,
+                controls.getWidth() > 0 ? controls.getWidth() : 1612,
+                controls.getHeight() > 0 ? controls.getHeight() : 720);
+        FrameLayout holder = new FrameLayout(activity);
+        holder.addView(framer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL));
+        dialog().setTitle("Arrastra y pellizca para encuadrar")
+                .setView(holder)
+                .setPositiveButton("Guardar", (d, which) -> {
+                    try {
+                        BackgroundImages.save(activity, target, framer.result());
+                        game.onDisplayChanged();
+                    } catch (IOException exception) {
+                        toast(exception.getMessage());
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void fillMoveList() {
@@ -305,6 +523,8 @@ public final class GameOverlay
         menu.toggle(title, settings.getBoolean(flag), value -> {
             settings.setBoolean(flag, value);
             changed();
+            // The Controles tab lists different options with a controller.
+            if (flag == TouchSettings.Flag.USE_CONTROLLER) menu.refresh();
         });
     }
 
@@ -376,15 +596,19 @@ public final class GameOverlay
         dialog().setTitle("Software Macro")
                 .setItems(names, (d, which) -> {
                     String id = ControlLayout.MACRO_IDS[which];
-                    if (!active.remove(id)) active.add(id);
+                    boolean removed = active.remove(id);
+                    if (!removed) active.add(id);
                     settings.setString(MACROS_KEY, String.join(",", active));
                     apply();
                     menu.refresh();
+                    toast("Macro " + id.toUpperCase(Locale.ROOT)
+                            + (removed ? " borrada" : " añadida"));
                 })
                 .setNeutralButton("Borrar", (d, which) -> {
                     settings.remove(MACROS_KEY);
                     apply();
                     menu.refresh();
+                    toast("Macros borradas");
                 })
                 .show();
     }
@@ -392,11 +616,11 @@ public final class GameOverlay
     // ----- Layout editor -----
 
     private String systemKey() {
-        return "layout_system_" + game.systemType();
+        return "layout2_system_" + game.systemType();
     }
 
     private String gameKey() {
-        return "layout_game_" + game.gameId();
+        return "layout2_game_" + game.gameId();
     }
 
     private void loadEffectiveLayout() {
@@ -435,6 +659,9 @@ public final class GameOverlay
         editor.setTranslationY(0);
         editor.setVisibility(View.VISIBLE);
         editor.sync();
+        // The game keeps running behind the grid.
+        game.resumeFromOverlay();
+        toast("Toca botones para seleccionarlos y arrástralos para moverlos.");
     }
 
     @Override

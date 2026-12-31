@@ -13,9 +13,12 @@ import android.view.View;
 import com.geolith.app.combo.ComboSequence;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -33,8 +36,14 @@ public final class TouchControlsView extends View {
         void onEditChanged();
     }
 
-    private static final long TRAIL_MILLIS = 350L;
+    private static final long TRAIL_MILLIS = 450L;
+    /** Knob size in design units; only the ring around it changes with the style. */
+    private static final float KNOB_RADIUS = 76f;
+    /** How far the knob centre travels, relative to the stick ring. */
+    private static final float KNOB_TRAVEL = 0.8f;
     private static final float STICK_REACH = 1.35f;
+    /** Small rings still catch a thumb this far from the centre, in design units. */
+    private static final float STICK_MIN_REACH = 165f;
     private static final float KEY_REACH = 1.25f;
 
     private static final class Pointer {
@@ -77,16 +86,20 @@ public final class TouchControlsView extends View {
     private boolean softStick = true;
     private boolean stickTrail;
     private boolean thumbSlide;
-    private int sensitivity = 4;
+    private int stickStyle = 4;
     private int multitouch;
     private float opacity = 1f;
 
     private boolean editing;
     private int grid = 30;
-    private String selected;
+    /** Controls picked in the editor, in the order they were tapped. */
+    private final Set<String> selection = new LinkedHashSet<>();
+    private final Map<String, float[]> dragOrigins = new HashMap<>();
+    private String dragged;
+    private boolean draggedWasSelected;
     private int dragPointer = -1;
-    private float dragOffsetX;
-    private float dragOffsetY;
+    private float dragStartX;
+    private float dragStartY;
     private boolean dragSaved;
 
     public TouchControlsView(Context context) {
@@ -102,14 +115,14 @@ public final class TouchControlsView extends View {
     }
 
     public void configure(boolean soft, boolean showTrail, boolean slide,
-                          int stickSensitivity, int multitouchLevel, int opacityPercent) {
+                          int style, int multitouchLevel, int opacityPercent) {
         softStick = soft;
         stickTrail = showTrail;
         thumbSlide = slide;
-        sensitivity = stickSensitivity;
+        stickStyle = TouchMath.stickStyle(style);
         multitouch = multitouchLevel;
         opacity = ControlLayout.clamp(opacityPercent / 100f, ControlLayout.MIN_ALPHA, 1f);
-        if (!stickTrail) trail.clear();
+        if (!stickTrail || isDpad()) trail.clear();
         invalidate();
     }
 
@@ -161,7 +174,7 @@ public final class TouchControlsView extends View {
     public void setEditing(boolean value) {
         releaseAll();
         editing = value;
-        selected = null;
+        selection.clear();
         dragPointer = -1;
         undo.clear();
         invalidate();
@@ -172,8 +185,15 @@ public final class TouchControlsView extends View {
         invalidate();
     }
 
+    /** The most recently picked control, or null when nothing is selected. */
     public String getSelected() {
-        return selected;
+        String last = null;
+        for (String id : selection) last = id;
+        return last;
+    }
+
+    public int selectionSize() {
+        return selection.size();
     }
 
     public boolean canUndo() {
@@ -200,16 +220,29 @@ public final class TouchControlsView extends View {
         changed();
     }
 
+    /** Resizes every selected control. */
     public void setSelectedScale(float scale) {
-        if (selected == null) return;
-        layout.get(selected).scale = ControlLayout.clamp(
-                scale, ControlLayout.MIN_SCALE, ControlLayout.MAX_SCALE);
+        for (String id : selection) {
+            ControlLayout.Placement placement = layout.get(id);
+            placement.scale = ControlLayout.clamp(
+                    scale, ControlLayout.MIN_SCALE, ControlLayout.MAX_SCALE);
+            placement.custom = true;
+        }
         invalidate();
     }
 
     public void setSelectedAlpha(float alpha) {
-        if (selected == null) return;
-        layout.get(selected).alpha = ControlLayout.clamp(alpha, ControlLayout.MIN_ALPHA, 1f);
+        for (String id : selection) {
+            ControlLayout.Placement placement = layout.get(id);
+            placement.alpha = ControlLayout.clamp(alpha, ControlLayout.MIN_ALPHA, 1f);
+            placement.custom = true;
+        }
+        invalidate();
+    }
+
+    /** Macro buttons on screen, oldest first; new ones take the next free place. */
+    public void setMacroOrder(List<String> ids) {
+        layout.setMacroOrder(ids);
         invalidate();
     }
 
@@ -233,12 +266,25 @@ public final class TouchControlsView extends View {
         return layout.get(id).y * getHeight();
     }
 
+    private boolean isDpad() {
+        return stickStyle == TouchMath.STICK_DPAD;
+    }
+
     private float halfWidth(ControlLayout.Spec spec) {
-        return spec.width * unit() * layout.get(spec.id).scale / 2f;
+        float size = spec.kind == ControlLayout.Kind.STICK
+                ? TouchMath.stickRadius(stickStyle) * 2f : spec.width;
+        return size * unit() * layout.get(spec.id).scale / 2f;
     }
 
     private float halfHeight(ControlLayout.Spec spec) {
+        if (spec.kind == ControlLayout.Kind.STICK) return halfWidth(spec);
         return spec.height * unit() * layout.get(spec.id).scale / 2f;
+    }
+
+    /** How far from the stick centre a finger still grabs it. */
+    private float stickReach(ControlLayout.Spec spec) {
+        return Math.max(halfWidth(spec) * STICK_REACH,
+                STICK_MIN_REACH * unit() * layout.get(spec.id).scale);
     }
 
     private static boolean isRound(ControlLayout.Spec spec) {
@@ -255,8 +301,9 @@ public final class TouchControlsView extends View {
             float dy = y - centerY(spec.id);
             float distance;
             if (isRound(spec)) {
-                float reach = spec.kind == ControlLayout.Kind.STICK && !editing ? STICK_REACH : 1f;
-                distance = (float) Math.hypot(dx, dy) / (halfWidth(spec) * reach);
+                float reach = spec.kind == ControlLayout.Kind.STICK && !editing
+                        ? stickReach(spec) : halfWidth(spec);
+                distance = (float) Math.hypot(dx, dy) / reach;
             } else {
                 float reach = editing ? 1f : KEY_REACH;
                 distance = Math.max(Math.abs(dx) / (halfWidth(spec) * reach),
@@ -396,15 +443,23 @@ public final class TouchControlsView extends View {
         float radius = halfWidth(spec);
         float dx = x - centerX(spec.id);
         float dy = y - centerY(spec.id);
-        stickDirections = TouchMath.stickMask(dx, dy, radius, sensitivity);
-        float length = (float) Math.hypot(dx, dy);
-        float limit = radius * 0.6f;
-        float factor = length > limit ? limit / length : 1f;
-        knobX = dx * factor;
-        knobY = dy * factor;
-        if (stickTrail) {
-            trail.addLast(new TrailPoint(x, y, SystemClock.uptimeMillis()));
-            while (trail.size() > 64) trail.removeFirst();
+        stickDirections = TouchMath.stickMask(dx, dy, radius);
+        float limit = radius * KNOB_TRAVEL;
+        if (softStick) {
+            float length = (float) Math.hypot(dx, dy);
+            float factor = length > limit ? limit / length : 1f;
+            knobX = dx * factor;
+            knobY = dy * factor;
+        } else {
+            // Without the smooth stick it only rests in the centre or on eight points.
+            float[] direction = TouchMath.stickDirection(stickDirections);
+            knobX = direction[0] * limit;
+            knobY = direction[1] * limit;
+        }
+        if (stickTrail && !isDpad()) {
+            trail.addLast(new TrailPoint(centerX(spec.id) + knobX, centerY(spec.id) + knobY,
+                    SystemClock.uptimeMillis()));
+            while (trail.size() > 96) trail.removeFirst();
         }
     }
 
@@ -417,37 +472,71 @@ public final class TouchControlsView extends View {
         if (listener != null) listener.onGameMask(mask);
     }
 
+    /**
+     * Tapping adds a control to the selection (tapping it again removes it);
+     * dragging a selected control moves the whole selection.
+     */
     private boolean onEditTouch(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             float x = event.getX();
             float y = event.getY();
             ControlLayout.Spec spec = hit(x, y);
-            selected = spec == null ? null : spec.id;
+            dragged = spec == null ? null : spec.id;
             dragPointer = spec == null ? -1 : event.getPointerId(0);
             dragSaved = false;
-            if (spec != null) {
-                dragOffsetX = centerX(spec.id) - x;
-                dragOffsetY = centerY(spec.id) - y;
+            dragStartX = x;
+            dragStartY = y;
+            if (spec == null) {
+                selection.clear();
+            } else {
+                draggedWasSelected = selection.remove(spec.id);
+                selection.add(spec.id);
             }
             changed();
-        } else if (action == MotionEvent.ACTION_MOVE && dragPointer >= 0 && selected != null) {
+        } else if (action == MotionEvent.ACTION_MOVE && dragPointer >= 0) {
             int index = event.findPointerIndex(dragPointer);
             if (index < 0) return true;
-            float x = event.getX(index) + dragOffsetX;
-            float y = event.getY(index) + dragOffsetY;
-            ControlLayout.Placement placement = layout.get(selected);
+            float dx = event.getX(index) - dragStartX;
+            float dy = event.getY(index) - dragStartY;
             if (!dragSaved) {
                 // Ignore the jitter of a plain selection tap.
                 float slop = 6f * getResources().getDisplayMetrics().density;
-                if (Math.hypot(x - centerX(selected), y - centerY(selected)) < slop) return true;
+                if (Math.hypot(dx, dy) < slop) return true;
                 saveUndoPoint();
                 dragSaved = true;
+                dragOrigins.clear();
+                Set<String> moving = draggedWasSelected
+                        ? selection : Collections.singleton(dragged);
+                for (String id : moving) {
+                    if (!hidden.contains(id)) {
+                        dragOrigins.put(id, new float[]{centerX(id), centerY(id)});
+                    }
+                }
             }
-            placement.x = ControlLayout.clamp(TouchMath.snap(x, grid) / getWidth(), 0f, 1f);
-            placement.y = ControlLayout.clamp(TouchMath.snap(y, grid) / getHeight(), 0f, 1f);
+            float[] lead = dragOrigins.get(dragged);
+            if (lead == null) return true;
+            // Snap the control under the finger and keep the group's spacing.
+            float moveX = TouchMath.snap(lead[0] + dx, grid) - lead[0];
+            float moveY = TouchMath.snap(lead[1] + dy, grid) - lead[1];
+            for (float[] origin : dragOrigins.values()) {
+                moveX = ControlLayout.clamp(moveX, -origin[0], getWidth() - origin[0]);
+                moveY = ControlLayout.clamp(moveY, -origin[1], getHeight() - origin[1]);
+            }
+            for (Map.Entry<String, float[]> entry : dragOrigins.entrySet()) {
+                ControlLayout.Placement placement = layout.get(entry.getKey());
+                placement.x = (entry.getValue()[0] + moveX) / getWidth();
+                placement.y = (entry.getValue()[1] + moveY) / getHeight();
+                placement.custom = true;
+            }
             changed();
-        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (dragPointer >= 0 && !dragSaved && draggedWasSelected) {
+                selection.remove(dragged);
+                changed();
+            }
+            dragPointer = -1;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
             dragPointer = -1;
         }
         return true;
@@ -471,8 +560,8 @@ public final class TouchControlsView extends View {
             boolean down = pressed.contains(spec.id);
             switch (spec.kind) {
                 case STICK:
-                    if (softStick) drawStick(canvas, spec, alpha);
-                    else drawCross(canvas, spec, alpha);
+                    if (isDpad()) drawDpad(canvas, spec, alpha);
+                    else drawStick(canvas, spec, alpha);
                     break;
                 case BUTTON:
                     drawRound(canvas, spec, alpha, down);
@@ -483,15 +572,17 @@ public final class TouchControlsView extends View {
             }
         }
         if (stickTrail && !editing) drawTrail(canvas);
-        if (editing && selected != null) drawSelection(canvas);
+        if (editing) {
+            for (String id : selection) drawSelection(canvas, id);
+        }
     }
 
     private void drawGrid(Canvas canvas) {
-        canvas.drawColor(0xff000000);
+        // The running game stays visible behind the grid.
         if (grid <= 0) return;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1f);
-        paint.setColor(0xff333333);
+        paint.setColor(0x33ffffff);
         for (int x = 0; x <= getWidth(); x += grid) canvas.drawLine(x, 0, x, getHeight(), paint);
         for (int y = 0; y <= getHeight(); y += grid) canvas.drawLine(0, y, getWidth(), y, paint);
     }
@@ -558,76 +649,130 @@ public final class TouchControlsView extends View {
                 withAlpha(0xffb0b0b0, alpha));
     }
 
+    private float knobRadius() {
+        return KNOB_RADIUS * unit() * layout.get(ControlLayout.STICK).scale;
+    }
+
     private void drawStick(Canvas canvas, ControlLayout.Spec spec, float alpha) {
         float x = centerX(spec.id);
         float y = centerY(spec.id);
-        float radius = halfWidth(spec);
+        float stroke = 4f * unit() * layout.get(spec.id).scale;
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(radius * 0.04f);
+        paint.setStrokeWidth(stroke);
         paint.setColor(withAlpha(0xff777777, alpha));
-        canvas.drawCircle(x, y, radius * 0.98f, paint);
+        canvas.drawCircle(x, y, halfWidth(spec) - stroke / 2f, paint);
+        float knob = knobRadius();
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(0xcc00336e, alpha));
-        canvas.drawCircle(x + knobX, y + knobY, radius * 0.67f, paint);
+        canvas.drawCircle(x + knobX, y + knobY, knob, paint);
+        paint.setColor(withAlpha(0x22000000, alpha));
+        canvas.drawCircle(x + knobX, y + knobY, knob * 0.5f, paint);
     }
 
-    private void drawCross(Canvas canvas, ControlLayout.Spec spec, float alpha) {
+    /** A dark disc with a raised cross and marks on the diagonals. */
+    private void drawDpad(Canvas canvas, ControlLayout.Spec spec, float alpha) {
         float x = centerX(spec.id);
         float y = centerY(spec.id);
         float radius = halfWidth(spec);
-        float arm = radius * 0.34f;
+        float arm = radius * 0.23f;
+        float end = radius * 0.95f;
+        float bend = radius * 0.09f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xaa1c1c1c, alpha));
+        canvas.drawCircle(x, y, radius, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(radius * 0.025f);
+        paint.setColor(withAlpha(0xff555555, alpha));
+        canvas.drawCircle(x, y, radius * 0.99f, paint);
+        canvas.drawCircle(x, y, radius * 0.64f, paint);
+        float from = radius * 0.62f * 0.7071f;
+        float to = radius * 0.85f * 0.7071f;
+        paint.setStrokeWidth(radius * 0.035f);
+        paint.setColor(withAlpha(0xff6a6a6a, alpha));
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                canvas.drawLine(x + sx * from, y + sy * from, x + sx * to, y + sy * to, paint);
+            }
+        }
+
+        path.reset();
+        path.moveTo(x - arm, y - end);
+        path.lineTo(x + arm, y - end);
+        path.lineTo(x + arm, y - arm - bend);
+        path.quadTo(x + arm, y - arm, x + arm + bend, y - arm);
+        path.lineTo(x + end, y - arm);
+        path.lineTo(x + end, y + arm);
+        path.lineTo(x + arm + bend, y + arm);
+        path.quadTo(x + arm, y + arm, x + arm, y + arm + bend);
+        path.lineTo(x + arm, y + end);
+        path.lineTo(x - arm, y + end);
+        path.lineTo(x - arm, y + arm + bend);
+        path.quadTo(x - arm, y + arm, x - arm - bend, y + arm);
+        path.lineTo(x - end, y + arm);
+        path.lineTo(x - end, y - arm);
+        path.lineTo(x - arm - bend, y - arm);
+        path.quadTo(x - arm, y - arm, x - arm, y - arm - bend);
+        path.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(withAlpha(0xee333333, alpha));
+        canvas.drawPath(path, paint);
+
+        // Light the arms being held.
         int[] directions = {ComboSequence.UP, ComboSequence.RIGHT,
                 ComboSequence.DOWN, ComboSequence.LEFT};
+        paint.setColor(withAlpha(0xcc00488f, alpha));
         for (int i = 0; i < directions.length; i++) {
+            if ((stickDirections & directions[i]) == 0) continue;
             canvas.save();
             canvas.rotate(90f * i, x, y);
-            path.reset();
-            path.moveTo(x, y);
-            path.lineTo(x - arm, y - arm);
-            path.lineTo(x - arm, y - radius);
-            path.lineTo(x + arm, y - radius);
-            path.lineTo(x + arm, y - arm);
-            path.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(
-                    (stickDirections & directions[i]) != 0 ? 0xff00488f : 0x88222222, alpha));
-            canvas.drawPath(path, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(radius * 0.03f);
-            paint.setColor(withAlpha(0xff777777, alpha));
-            canvas.drawPath(path, paint);
+            rect.set(x - arm, y - end, x + arm, y - arm);
+            canvas.drawRect(rect, paint);
             canvas.restore();
         }
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(radius * 0.025f);
+        paint.setColor(withAlpha(0xff808080, alpha));
+        canvas.drawPath(path, paint);
     }
 
+    /** A thick pale ribbon of overlapping dots that follows the knob. */
     private void drawTrail(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
         while (!trail.isEmpty() && now - trail.peekFirst().time > TRAIL_MILLIS) {
             trail.removeFirst();
         }
-        if (trail.isEmpty()) return;
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(10f * unit());
-        paint.setStrokeCap(Paint.Cap.ROUND);
+        if (trail.isEmpty() || hidden.contains(ControlLayout.STICK)) return;
+        float radius = knobRadius() * 0.27f;
+        float spacing = Math.max(1f, radius * 0.45f);
+        paint.setStyle(Paint.Style.FILL);
         TrailPoint previous = null;
         for (TrailPoint point : trail) {
+            float age = ControlLayout.clamp(
+                    1f - (now - point.time) / (float) TRAIL_MILLIS, 0f, 1f);
+            paint.setColor(withAlpha(0x30ffffff, 0.3f + 0.7f * age));
             if (previous != null) {
-                float age = 1f - (now - point.time) / (float) TRAIL_MILLIS;
-                paint.setColor(withAlpha(0xff33aaff, age));
-                canvas.drawLine(previous.x, previous.y, point.x, point.y, paint);
+                float dx = point.x - previous.x;
+                float dy = point.y - previous.y;
+                int steps = (int) (Math.hypot(dx, dy) / spacing);
+                for (int i = 1; i <= steps; i++) {
+                    float t = i / (float) (steps + 1);
+                    canvas.drawCircle(previous.x + dx * t, previous.y + dy * t,
+                            radius * (0.55f + 0.45f * age), paint);
+                }
             }
+            canvas.drawCircle(point.x, point.y, radius * (0.55f + 0.45f * age), paint);
             previous = point;
         }
-        paint.setStrokeCap(Paint.Cap.BUTT);
         postInvalidateOnAnimation();
     }
 
-    private void drawSelection(Canvas canvas) {
-        if (hidden.contains(selected)) return;
-        ControlLayout.Spec spec = ControlLayout.spec(selected);
-        float margin = 16f * unit();
-        float x = centerX(selected);
-        float y = centerY(selected);
+    private void drawSelection(Canvas canvas, String id) {
+        if (hidden.contains(id)) return;
+        ControlLayout.Spec spec = ControlLayout.spec(id);
+        float margin = 4f * unit();
+        float x = centerX(id);
+        float y = centerY(id);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(4f * unit());
         paint.setColor(0xffff5252);

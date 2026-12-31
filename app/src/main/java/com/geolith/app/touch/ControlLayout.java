@@ -51,8 +51,8 @@ public final class ControlLayout {
     public static final String ABCD = "abcd";
     public static final String START = "start";
     public static final String COIN = "coin";
-    public static final String SELECT = "select";
     public static final String EXTRA = "extra";
+    public static final String EXTRA2 = "extra2";
     public static final String MENU = "menu";
     public static final String REWIND = "rewind";
     public static final String CONTINUE = "continue";
@@ -66,7 +66,8 @@ public final class ControlLayout {
     public static final String TAS_BRANCH_P1 = "tas_p1";
     public static final String TAS_BRANCH_P2 = "tas_p2";
 
-    public static final String[] MACRO_IDS = {ABC, ABD, BCD, ABCD};
+    /** Button combinations; shown only after being added in Software Macro. */
+    public static final String[] MACRO_IDS = {AB, AC, AD, BC, BD, CD, ABC, ABD, BCD, ABCD};
     public static final String[] TAS_IDS = {TAS_REC, TAS_STOP, TAS_PLAY, TAS_PAUSE, TAS_STEP,
             TAS_EDIT, TAS_EVENTS, TAS_BRANCH_P1, TAS_BRANCH_P2};
 
@@ -101,33 +102,43 @@ public final class ControlLayout {
         public float y;
         public float scale = 1f;
         public float alpha = 1f;
+        /** Set once the user edits the control; only these are saved. */
+        public boolean custom;
     }
+
+    /**
+     * Places given to macro buttons, in the order they are added: leftwards
+     * above C, then further rows towards the middle of the screen.
+     */
+    private static final float[][] MACRO_SLOTS = {
+            {1495, 235}, {1335, 235}, {1175, 235}, {1015, 235}, {1140, 368},
+            {980, 368}, {1140, 520}, {980, 520}, {820, 368}, {820, 520}};
 
     private static final Map<String, Spec> SPECS = new LinkedHashMap<>();
 
     static {
-        add(STICK, "", Kind.STICK, 0, 230, 230, 330, 510);
-        round(A, "A", ComboSequence.A, 1230, 450);
-        round(B, "B", ComboSequence.B, 1500, 270);
-        round(C, "C", ComboSequence.C, 1350, 180);
-        round(D, "D", ComboSequence.D, 1470, 450);
-        round(AB, "AB", ComboSequence.A | ComboSequence.B, 1170, 300);
-        round(AC, "AC", ComboSequence.A | ComboSequence.C, 1110, 570);
-        round(AD, "AD", ComboSequence.A | ComboSequence.D, 1020, 210);
-        round(BC, "BC", ComboSequence.B | ComboSequence.C, 1350, 540);
-        round(BD, "BD", ComboSequence.B | ComboSequence.D, 1350, 330);
-        round(CD, "CD", ComboSequence.C | ComboSequence.D, 1500, 655);
-        round(ABC, "ABC", ComboSequence.A | ComboSequence.B | ComboSequence.C, 900, 320);
-        round(ABD, "ABD", ComboSequence.A | ComboSequence.B | ComboSequence.D, 975, 450);
-        round(BCD, "BCD", ComboSequence.B | ComboSequence.C | ComboSequence.D, 900, 575);
-        round(ABCD, "ABCD", ComboSequence.A | ComboSequence.B
-                | ComboSequence.C | ComboSequence.D, 1220, 655);
-        add(START, "START", Kind.KEY, ComboSequence.START, 136, 44, 78, 91);
-        add(COIN, "COIN", Kind.KEY, ComboSequence.COIN, 136, 44, 234, 91);
-        add(SELECT, "SELECT", Kind.KEY, ComboSequence.SELECT, 136, 44, 390, 160);
-        action(EXTRA, "LOAD", 1530, 60);
-        action(MENU, "MENU", 810, 690);
-        action(REWIND, "REWIND", 78, 160);
+        add(STICK, "", Kind.STICK, 0, 242, 242, 201, 482);
+        round(A, "A", ComboSequence.A, 1290, 480);
+        round(B, "B", ComboSequence.B, 1402, 592);
+        round(C, "C", ComboSequence.C, 1402, 368);
+        round(D, "D", ComboSequence.D, 1515, 480);
+        macro(AB, ComboSequence.A | ComboSequence.B, 0);
+        macro(AC, ComboSequence.A | ComboSequence.C, 1);
+        macro(AD, ComboSequence.A | ComboSequence.D, 2);
+        macro(BC, ComboSequence.B | ComboSequence.C, 3);
+        macro(BD, ComboSequence.B | ComboSequence.D, 4);
+        macro(CD, ComboSequence.C | ComboSequence.D, 5);
+        macro(ABC, ComboSequence.A | ComboSequence.B | ComboSequence.C, 6);
+        macro(ABD, ComboSequence.A | ComboSequence.B | ComboSequence.D, 7);
+        macro(BCD, ComboSequence.B | ComboSequence.C | ComboSequence.D, 8);
+        macro(ABCD, ComboSequence.A | ComboSequence.B
+                | ComboSequence.C | ComboSequence.D, 9);
+        add(START, "START", Kind.KEY, ComboSequence.START, 136, 44, 77, 92);
+        add(COIN, "COIN", Kind.KEY, ComboSequence.COIN, 136, 44, 234, 92);
+        action(EXTRA, "LOAD", 1378, 92);
+        action(EXTRA2, "EXTRA 2", 1222, 92);
+        action(MENU, "MENU", 1535, 92);
+        action(REWIND, "REWIND", 77, 160);
         action(CONTINUE, "CONTINUE", 234, 160);
         action(TAS_REC, "REC", 400, 40);
         action(TAS_STOP, "STOP", 550, 40);
@@ -146,7 +157,12 @@ public final class ControlLayout {
     }
 
     private static void round(String id, String label, int mask, float x, float y) {
-        add(id, label, Kind.BUTTON, mask, 130, 130, x, y);
+        add(id, label, Kind.BUTTON, mask, 110, 110, x, y);
+    }
+
+    private static void macro(String id, int mask, int slot) {
+        round(id, id.toUpperCase(Locale.ROOT), mask,
+                MACRO_SLOTS[slot][0], MACRO_SLOTS[slot][1]);
     }
 
     private static void action(String id, String label, float x, float y) {
@@ -162,6 +178,7 @@ public final class ControlLayout {
     }
 
     private final Map<String, Placement> placements = new LinkedHashMap<>();
+    private List<String> macroOrder = new ArrayList<>();
 
     public ControlLayout() {
         reset();
@@ -179,12 +196,46 @@ public final class ControlLayout {
             placement.y = spec.defaultY;
             placements.put(spec.id, placement);
         }
+        arrangeMacros();
+    }
+
+    /** The macros on screen, oldest first. */
+    public void setMacroOrder(List<String> ids) {
+        macroOrder = new ArrayList<>(ids);
+        arrangeMacros();
+    }
+
+    /** Gives each macro the user has not moved the first free slot. */
+    private void arrangeMacros() {
+        List<float[]> taken = new ArrayList<>();
+        for (String id : macroOrder) {
+            Placement p = placements.get(id);
+            if (p != null && p.custom) {
+                taken.add(new float[]{p.x * DESIGN_WIDTH, p.y * DESIGN_HEIGHT});
+            }
+        }
+        for (String id : macroOrder) {
+            Placement p = placements.get(id);
+            if (p == null || p.custom) continue;
+            for (float[] slot : MACRO_SLOTS) {
+                boolean free = true;
+                for (float[] other : taken) {
+                    if (Math.hypot(slot[0] - other[0], slot[1] - other[1]) < 110) free = false;
+                }
+                if (!free) continue;
+                p.x = slot[0] / DESIGN_WIDTH;
+                p.y = slot[1] / DESIGN_HEIGHT;
+                taken.add(slot);
+                break;
+            }
+        }
     }
 
     public String serialize() {
         StringBuilder out = new StringBuilder();
         for (Map.Entry<String, Placement> entry : placements.entrySet()) {
             Placement p = entry.getValue();
+            if (!p.custom) continue;
             out.append(String.format(Locale.US, "%s:%.5f:%.5f:%.3f:%.3f;",
                     entry.getKey(), p.x, p.y, p.scale, p.alpha));
         }
@@ -211,9 +262,11 @@ public final class ControlLayout {
                 placement.y = clamp(y, 0f, 1f);
                 placement.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
                 placement.alpha = clamp(alpha, MIN_ALPHA, 1f);
+                placement.custom = true;
             } catch (NumberFormatException ignored) {
             }
         }
+        arrangeMacros();
     }
 
     public static float clamp(float value, float min, float max) {

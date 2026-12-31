@@ -4,20 +4,37 @@ import com.geolith.app.combo.ComboSequence;
 
 /** Geometry behind the stick and buttons. No Android dependencies. */
 public final class TouchMath {
-    private static final float[] DEAD_ZONES = {0.45f, 0.36f, 0.28f, 0.22f, 0.15f};
-    private static final float[] MULTITOUCH_REACH = {1.0f, 1.25f, 1.4f, 1.6f};
+    /** Stick styles 1 to 6 are round sticks with a growing ring; 7 is a D-pad. */
+    public static final int STICK_LEVELS = 6;
+    public static final int STICK_DPAD = 7;
+    /** Outer radius of each stick style, in design units. */
+    private static final float[] STICK_RADII = {80f, 88f, 97f, 114f, 140f, 158f, 137f};
+    /** Dead zone, as a fraction of the outer radius, so bigger rings need longer throws. */
+    private static final float DEAD_ZONE = 0.24f;
+    private static final float[] MULTITOUCH_REACH = {1.0f, 1.5f, 1.7f, 1.95f};
 
     private TouchMath() { }
 
-    /** Dead zone, as a fraction of the stick radius, for sensitivity 1 (low) to 5 (high). */
-    public static float deadZone(int sensitivity) {
-        int index = Math.max(1, Math.min(DEAD_ZONES.length, sensitivity)) - 1;
-        return DEAD_ZONES[index];
+    public static int stickStyle(int value) {
+        return Math.max(1, Math.min(STICK_DPAD, value));
+    }
+
+    /** The style after this one: Stick 1 to 6, then DPAD, then Stick 1 again. */
+    public static int nextStickStyle(int style) {
+        return stickStyle(style) % STICK_DPAD + 1;
+    }
+
+    public static String stickStyleName(int style) {
+        return stickStyle(style) == STICK_DPAD ? "DPAD" : "Stick " + stickStyle(style);
+    }
+
+    public static float stickRadius(int style) {
+        return STICK_RADII[stickStyle(style) - 1];
     }
 
     /** Eight-way direction mask for a finger offset from the stick centre (screen axes). */
-    public static int stickMask(float dx, float dy, float radius, int sensitivity) {
-        if (radius <= 0 || Math.hypot(dx, dy) < radius * deadZone(sensitivity)) return 0;
+    public static int stickMask(float dx, float dy, float radius) {
+        if (radius <= 0 || Math.hypot(dx, dy) < radius * DEAD_ZONE) return 0;
         double degrees = Math.toDegrees(Math.atan2(-dy, dx));
         int sector = (int) Math.round(degrees / 45.0);
         switch ((sector + 8) % 8) {
@@ -30,6 +47,19 @@ public final class TouchMath {
             case 6: return ComboSequence.DOWN;
             default: return ComboSequence.DOWN | ComboSequence.RIGHT;
         }
+    }
+
+    /**
+     * Where an eight-way stick rests for a direction mask: a unit vector in
+     * screen axes, or zero in the centre.
+     */
+    public static float[] stickDirection(int mask) {
+        float x = (mask & ComboSequence.RIGHT) != 0 ? 1f
+                : (mask & ComboSequence.LEFT) != 0 ? -1f : 0f;
+        float y = (mask & ComboSequence.DOWN) != 0 ? 1f
+                : (mask & ComboSequence.UP) != 0 ? -1f : 0f;
+        float length = x != 0f && y != 0f ? (float) Math.sqrt(2.0) : 1f;
+        return new float[]{x / length, y / length};
     }
 
     /**

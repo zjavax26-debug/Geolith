@@ -35,6 +35,24 @@ public final class SaveStateStore {
         return SaveStateCodec.read(getSlotFile(slot));
     }
 
+    /** The automatic state of one game, separate from the numbered slots. */
+    public File getAutoFile(String gameId) {
+        if (gameId == null || !gameId.matches("[a-z0-9_-]{1,64}")) {
+            throw new IllegalArgumentException("Invalid game ID.");
+        }
+        return new File(directory, "auto-" + gameId + ".ngstate");
+    }
+
+    public void saveAuto(String gameId, SaveStateFile state) throws IOException {
+        SaveStateCodec.writeAtomic(state, getAutoFile(gameId));
+    }
+
+    /** Returns null when this game has no automatic state yet. */
+    public SaveStateFile loadAuto(String gameId) throws IOException {
+        File file = getAutoFile(gameId);
+        return file.isFile() ? SaveStateCodec.read(file) : null;
+    }
+
     private static void checkSlot(int slot) {
         if (slot < 1 || slot > SLOT_COUNT) {
             throw new IllegalArgumentException("Save-state slot must be between 1 and 5.");

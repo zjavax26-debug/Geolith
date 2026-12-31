@@ -671,12 +671,12 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams footerParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.START);
-        footerParams.leftMargin = dp(3);
+        footerParams.leftMargin = dp(11);
         footerParams.rightMargin = dp(3);
         footerParams.bottomMargin = dp(3);
         neoRoot.addView(neoFooter, footerParams);
 
-        int footerWidth = Math.max(dp(1), pageWidth - dp(6));
+        int footerWidth = Math.max(dp(1), pageWidth - dp(14));
         neoFooter.measure(
                 View.MeasureSpec.makeMeasureSpec(footerWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
@@ -741,6 +741,7 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams quickScrollParams = new FrameLayout.LayoutParams(
                 dp(22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT);
         quickScrollParams.bottomMargin = -dp(2);
+        quickScrollParams.rightMargin = -dp(1);
         listViewport.addView(neoRagexScrollBar, quickScrollParams);
         neoRagexScrollBar.bind(romListScroll);
         LinearLayout.LayoutParams viewportParams = new LinearLayout.LayoutParams(
@@ -764,7 +765,8 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams imageParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
-        imageParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+        // Use the full frame interior; FIT_CENTER keeps the preview's aspect ratio.
+        imageParams.setMargins(0, 0, 0, 0);
         previewFrame.addView(neoPreviewImage, imageParams);
         neoPreviewPlaceholder = neoLabel("SELECT A GAME", 13, false);
         neoPreviewPlaceholder.setGravity(Gravity.CENTER);
@@ -1139,7 +1141,7 @@ public final class MainActivity extends Activity {
         headingParams.topMargin = -borderPx;
         headingParams.bottomMargin = borderPx - titleHeightPx;
         // Move the label back over the left part of the frame.
-        headingParams.leftMargin = -borderPx + dp(8);
+        headingParams.leftMargin = -borderPx + dp(30);
         window.addView(heading, headingParams);
         return window;
     }
@@ -1513,7 +1515,8 @@ public final class MainActivity extends Activity {
         if (neoEventsList == null) return;
         TextView line = neoLabel(text, 9, false);
         line.setPadding(dp(3), dp(2), dp(3), dp(2));
-        neoEventsList.addView(line);
+        neoEventsList.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (followTail && neoEventsScroll != null) {
             neoEventsScroll.post(() -> neoEventsScroll.fullScroll(View.FOCUS_DOWN));
@@ -1710,21 +1713,28 @@ public final class MainActivity extends Activity {
 
         // Once extraction finishes, previews are simple local file reads. This
         // avoids reopening and decompressing the entire ZIP for every selection.
-        if (completeMarker.isFile()) {
+        if (isCurrentNeoPreviewCache(cacheDirectory)) {
             File webp = new File(cacheDirectory, baseName + ".webp");
             if (webp.isFile()) {
                 Bitmap result = decodeSampledBitmapFile(webp, 720, 504);
                 if (result != null) return result;
             }
             File png = new File(cacheDirectory, baseName + ".png");
-            return png.isFile() ? decodeSampledBitmapFile(png, 720, 504) : null;
+            if (png.isFile()) {
+                Bitmap result = decodeSampledBitmapFile(png, 720, 504);
+                if (result != null) return result;
+            }
+            File bmp = new File(cacheDirectory, baseName + ".bmp");
+            return bmp.isFile() ? decodeSampledBitmapFile(bmp, 720, 504) : null;
         }
 
         // First-run fallback: decode this selection directly while the
         // background extraction worker prepares the rest of the archive.
         String webpName = baseName + ".webp";
         String pngName = baseName + ".png";
+        String bmpName = baseName + ".bmp";
         byte[] pngFallback = null;
+        byte[] bmpFallback = null;
         try (InputStream input = getContentResolver().openInputStream(previewsUri);
              java.util.zip.ZipInputStream zip = input == null ? null
                      : new java.util.zip.ZipInputStream(input)) {
@@ -1742,14 +1752,25 @@ public final class MainActivity extends Activity {
                     if (webp != null) return webp;
                 } else if (pngName.equalsIgnoreCase(entryName) && pngFallback == null) {
                     pngFallback = readZipEntryLimited(zip, MAX_PREVIEW_IMAGE_BYTES);
+                } else if (bmpName.equalsIgnoreCase(entryName) && bmpFallback == null) {
+                    bmpFallback = readZipEntryLimited(zip, MAX_PREVIEW_IMAGE_BYTES);
                 }
             }
         }
-        return pngFallback == null ? null : decodeBitmapBytes(pngFallback, 720, 504);
+        if (pngFallback != null) return decodeBitmapBytes(pngFallback, 720, 504);
+        return bmpFallback == null ? null : decodeBitmapBytes(bmpFallback, 720, 504);
     }
 
     private Bitmap decodeSampledBitmapFile(File file, int maxWidth, int maxHeight) {
         if (file == null || !file.isFile()) return null;
+        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".bmp")) {
+            try (InputStream input = new FileInputStream(file)) {
+                return decodeBmpBytes(readZipEntryLimited(input, MAX_PREVIEW_IMAGE_BYTES),
+                        maxWidth, maxHeight);
+            } catch (IOException ignored) {
+                return null;
+            }
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
@@ -1786,7 +1807,9 @@ public final class MainActivity extends Activity {
             Log.w("Geolith", "Could not create preview cache path.", exception);
             return;
         }
-        if (new File(cacheDirectory, ".complete").isFile()) return;
+        if (isCurrentNeoPreviewCache(cacheDirectory)) return;
+        File oldMarker = new File(cacheDirectory, ".complete");
+        if (oldMarker.exists()) deleteNeoPreviewDirectory(cacheDirectory);
 
         String cacheKey = previewsUri.toString();
         if (!previewCachePreparing.add(cacheKey)) return;
@@ -1841,7 +1864,7 @@ public final class MainActivity extends Activity {
                     if (entryName.contains("/") || entryName.contains("\\")) continue;
 
                     String lowerName = entryName.toLowerCase(Locale.ROOT);
-                    if (!lowerName.matches("[a-z0-9][a-z0-9._-]*\\.(webp|png)$")) {
+                    if (!lowerName.matches("[a-z0-9][a-z0-9._-]*\\.(webp|png|bmp)$")) {
                         continue;
                     }
                     imageEntriesSeen++;
@@ -1879,12 +1902,12 @@ public final class MainActivity extends Activity {
             }
 
             if (extracted == 0) {
-                throw new IOException("No top-level PNG or WebP previews were found.");
+                throw new IOException("No top-level PNG, WebP or BMP previews were found.");
             }
 
             File marker = new File(staging, ".complete");
             try (FileOutputStream output = new FileOutputStream(marker)) {
-                output.write(Integer.toString(extracted).getBytes(StandardCharsets.UTF_8));
+                output.write(("2:" + extracted).getBytes(StandardCharsets.UTF_8));
                 output.flush();
             }
 
@@ -1923,7 +1946,115 @@ public final class MainActivity extends Activity {
         return output.toByteArray();
     }
 
+    /**
+     * Android's BitmapFactory support for BMP varies by platform. Decode the
+     * common uncompressed Windows BMP formats here so BMP thumbnails work on
+     * every supported Android version without an additional image library.
+     */
+    private Bitmap decodeBmpBytes(byte[] bytes, int maxWidth, int maxHeight) {
+        if (bytes == null || bytes.length < 54
+                || bytes[0] != 'B' || bytes[1] != 'M') return null;
+
+        int pixelOffset = readBmpInt(bytes, 10);
+        int dibSize = readBmpInt(bytes, 14);
+        if (dibSize < 40 || 14L + dibSize > bytes.length) return null;
+
+        int width = readBmpInt(bytes, 18);
+        int signedHeight = readBmpInt(bytes, 22);
+        int planes = readBmpShort(bytes, 26);
+        int bitsPerPixel = readBmpShort(bytes, 28);
+        int compression = readBmpInt(bytes, 30);
+        if (width <= 0 || signedHeight == 0 || signedHeight == Integer.MIN_VALUE
+                || planes != 1 || compression != 0
+                || (bitsPerPixel != 8 && bitsPerPixel != 16
+                && bitsPerPixel != 24 && bitsPerPixel != 32)) {
+            return null;
+        }
+
+        int height = Math.abs(signedHeight);
+        boolean topDown = signedHeight < 0;
+        long rowStride = ((((long) width * bitsPerPixel) + 31L) / 32L) * 4L;
+        if (pixelOffset < 14L + dibSize || pixelOffset > bytes.length
+                || rowStride <= 0L
+                || rowStride > ((long) bytes.length - pixelOffset) / height) return null;
+
+        int[] palette = null;
+        if (bitsPerPixel == 8) {
+            int colorsUsed = readBmpInt(bytes, 46);
+            int paletteCount = colorsUsed > 0 ? colorsUsed : 256;
+            if (paletteCount < 1 || paletteCount > 256
+                    || 14L + dibSize + paletteCount * 4L > pixelOffset) return null;
+            palette = new int[paletteCount];
+            int paletteOffset = 14 + dibSize;
+            for (int i = 0; i < paletteCount; i++) {
+                int offset = paletteOffset + i * 4;
+                palette[i] = Color.rgb(bytes[offset + 2] & 0xff,
+                        bytes[offset + 1] & 0xff, bytes[offset] & 0xff);
+            }
+        }
+
+        double scale = Math.min(1.0, Math.min(
+                maxWidth / (double) width, maxHeight / (double) height));
+        int outputWidth = Math.max(1, (int) Math.round(width * scale));
+        int outputHeight = Math.max(1, (int) Math.round(height * scale));
+        int[] pixels = new int[outputWidth * outputHeight];
+
+        for (int y = 0; y < outputHeight; y++) {
+            int sourceY = (int) ((long) y * height / outputHeight);
+            int storedY = topDown ? sourceY : height - 1 - sourceY;
+            int rowOffset = (int) (pixelOffset + (long) storedY * rowStride);
+            for (int x = 0; x < outputWidth; x++) {
+                int sourceX = (int) ((long) x * width / outputWidth);
+                int red, green, blue;
+                if (bitsPerPixel == 8) {
+                    int index = bytes[rowOffset + sourceX] & 0xff;
+                    if (index >= palette.length) return null;
+                    int color = palette[index];
+                    red = Color.red(color);
+                    green = Color.green(color);
+                    blue = Color.blue(color);
+                } else if (bitsPerPixel == 16) {
+                    int value = readBmpShort(bytes, rowOffset + sourceX * 2);
+                    red = ((value >> 10) & 31) * 255 / 31;
+                    green = ((value >> 5) & 31) * 255 / 31;
+                    blue = (value & 31) * 255 / 31;
+                } else {
+                    int offset = rowOffset + sourceX * (bitsPerPixel / 8);
+                    blue = bytes[offset] & 0xff;
+                    green = bytes[offset + 1] & 0xff;
+                    red = bytes[offset + 2] & 0xff;
+                }
+                pixels[y * outputWidth + x] = Color.rgb(red, green, blue);
+            }
+        }
+        return Bitmap.createBitmap(pixels, outputWidth, outputHeight, Bitmap.Config.RGB_565);
+    }
+
+    private int readBmpInt(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xff)
+                | ((bytes[offset + 1] & 0xff) << 8)
+                | ((bytes[offset + 2] & 0xff) << 16)
+                | ((bytes[offset + 3] & 0xff) << 24);
+    }
+
+    private int readBmpShort(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xff) | ((bytes[offset + 1] & 0xff) << 8);
+    }
+
+    private boolean isCurrentNeoPreviewCache(File cacheDirectory) {
+        File marker = new File(cacheDirectory, ".complete");
+        if (!marker.isFile()) return false;
+        try (InputStream input = new FileInputStream(marker)) {
+            return input.read() == '2' && input.read() == ':';
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
     private Bitmap decodeBitmapBytes(byte[] bytes, int maxWidth, int maxHeight) {
+        if (bytes != null && bytes.length >= 2 && bytes[0] == 'B' && bytes[1] == 'M') {
+            return decodeBmpBytes(bytes, maxWidth, maxHeight);
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
@@ -3446,6 +3577,11 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.START | Gravity.CENTER_VERTICAL);
         row.addView(label, labelParams);
+        row.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                       oldLeft, oldTop, oldRight, oldBottom) -> {
+            int maxLabelWidth = Math.max(dp(48), right - left - dp(12));
+            if (label.getMaxWidth() != maxLabelWidth) label.setMaxWidth(maxLabelWidth);
+        });
         if (selected) {
             neoSelectedRomLabel = label;
             neoSelectedRomAvailable = available;

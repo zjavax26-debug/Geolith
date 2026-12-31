@@ -142,6 +142,12 @@ public final class GeolithNative {
         return nativeUnserializeState(state);
     }
 
+    /** Doubles the emulated 68000 clock; applies within a frame of the running game. */
+    public static void setOverclock(boolean enabled) {
+        requireLoaded();
+        nativeSetOverclock(enabled);
+    }
+
     public static void reset() {
         nativeReset();
     }
@@ -161,6 +167,7 @@ public final class GeolithNative {
             String neoPath, String systemDirectory, String saveDirectory,
             String systemType, String region, int biosFileDescriptor);
     private static native long nativeRunFrame(int playerOneMask, int playerTwoMask);
+    private static native void nativeSetOverclock(boolean enabled);
     private static native int nativeReadVideo(int[] pixels);
     private static native int nativeGetVideoWidth();
     private static native int nativeGetVideoHeight();
