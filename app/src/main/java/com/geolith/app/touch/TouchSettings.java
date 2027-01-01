@@ -8,6 +8,7 @@ public final class TouchSettings {
     public static final String EXTRA_SAVE = "save";
     public static final String EXTRA_PAUSE = "pause";
     public static final String EXTRA_REWIND = "rewind";
+    public static final String EXTRA_RECORD = "record";
     public static final String EXTRA_PLAYER = "player";
     public static final String EXTRA_NONE = "none";
     public static final String AUTOSAVE_ASK = "ask";
@@ -112,7 +113,9 @@ public final class TouchSettings {
         SHOW_CHRONO("display_chrono", false),
         MUTE("system_mute", false),
         FRAME_SKIP("system_frame_skip", true),
-        PICTURE_IN_PICTURE("system_picture_in_picture", false);
+        PICTURE_IN_PICTURE("system_picture_in_picture", false),
+        AUTO_RECORD("replay_auto_record", false),
+        RECORD_BUTTON("replay_record_button", true);
 
         final String key;
         final boolean fallback;

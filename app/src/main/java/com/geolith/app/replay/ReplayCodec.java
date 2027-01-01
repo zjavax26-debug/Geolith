@@ -1,5 +1,7 @@
 package com.geolith.app.replay;
 
+import com.geolith.app.state.GameIdentity;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -35,7 +37,7 @@ public final class ReplayCodec {
         if (recording == null) throw new IllegalArgumentException("Replay is required.");
         ByteArrayOutputStream bodyBytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bodyBytes)) {
-            ReplayRecording.Metadata meta = recording.getMetadata();
+            GameIdentity meta = recording.getIdentity();
             out.write(MAGIC);
             out.writeInt(ReplayRecording.FORMAT_VERSION);
             out.writeUTF(meta.getGameId());
@@ -47,12 +49,7 @@ public final class ReplayCodec {
             out.writeUTF(meta.getRegion());
             out.writeDouble(meta.getFrameRateHz());
             out.writeInt(ReplayRecording.INPUT_MAP_VERSION);
-            ReplayRecording.BranchInfo branch = recording.getBranchInfo();
-            out.writeBoolean(branch != null);
-            if (branch != null) {
-                out.writeUTF(branch.getSourceReplaySha256());
-                out.writeLong(branch.getSourceFrame());
-            }
+            out.writeByte(recording.getOverclockPercent());
             out.writeLong(recording.getFrameCount());
 
             byte[] compressedState = compress(recording.getInitialState());
@@ -175,15 +172,13 @@ public final class ReplayCodec {
                 throw new IOException("Replay uses an unsupported input mapping version.");
             }
 
-            ReplayRecording.BranchInfo branchInfo = null;
-            if (version >= 2 && in.readBoolean()) {
-                String sourceHash = readString(in);
-                long sourceFrame = in.readLong();
-                try {
-                    branchInfo = new ReplayRecording.BranchInfo(sourceHash, sourceFrame);
-                } catch (IllegalArgumentException exception) {
-                    throw new IOException("Replay branch provenance is invalid.", exception);
-                }
+            int overclock = 100;
+            if (version >= 3) {
+                overclock = in.readUnsignedByte();
+            } else if (version == 2 && in.readBoolean()) {
+                // Version 2 noted which Replay an edited one came from.
+                readString(in);
+                in.readLong();
             }
 
             long frameCount = in.readLong();
@@ -228,10 +223,10 @@ public final class ReplayCodec {
             if (in.available() != 0) throw new IOException("Replay file contains unexpected trailing data.");
 
             try {
-                ReplayRecording.Metadata metadata = new ReplayRecording.Metadata(
+                GameIdentity identity = new GameIdentity(
                         gameId, romFileName, romSha256, biosSha256, coreVersion,
                         systemType, region, fps);
-                return new ReplayRecording(metadata, initialState, frameCount, events, branchInfo);
+                return new ReplayRecording(identity, initialState, frameCount, events, overclock);
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Replay metadata is invalid: " + exception.getMessage(), exception);
             }

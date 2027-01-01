@@ -19,6 +19,9 @@ public final class GamepadInput {
     public interface Listener {
         /** A command key (menu, save, swap player...) was pressed. */
         void onCommand(HardwareMap.Action action);
+
+        /** The key of a command was let go; only commands that are held care. */
+        default void onCommandReleased(HardwareMap.Action action) { }
     }
 
     private final int[] devices = {-1, -1};
@@ -92,7 +95,12 @@ public final class GamepadInput {
         int port = portOf(event);
         HardwareMap.Action action = maps[port].actionFor(code);
         if (event.getAction() == KeyEvent.ACTION_UP) {
-            return down(port).remove(code) != null || action != null;
+            HardwareMap.Action released = down(port).remove(code);
+            if (released != null && released.group == HardwareMap.Group.ADVANCED
+                    && listener != null) {
+                listener.onCommandReleased(released);
+            }
+            return released != null || action != null;
         }
         if (action == null) return false;
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {

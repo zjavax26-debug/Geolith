@@ -1,48 +1,32 @@
 package com.geolith.app.replay;
 
 import com.geolith.app.combo.ComboSequence;
+import com.geolith.app.state.GameIdentity;
 
 import java.util.ArrayList;
-import java.util.List;
 
 /** Collects lossless input changes against the emulated frame counter. */
 public final class ReplayRecorder {
-    private ReplayRecording.Metadata metadata;
+    private GameIdentity identity;
     private byte[] initialState;
     private final ArrayList<ReplayRecording.InputEvent> events = new ArrayList<>();
     private long frameCount;
-    private int lastPlayerOne;
-    private int lastPlayerTwo;
-    private ReplayRecording.BranchInfo branchInfo;
+    private int overclockPercent;
     private boolean recording;
 
-    public synchronized void start(ReplayRecording.Metadata metadata, byte[] initialState) {
-        startInternal(metadata, initialState, null);
-    }
-
-    public synchronized void startBranch(ReplayRecording.Metadata metadata, byte[] initialState,
-                                         ReplayRecording.BranchInfo branchInfo) {
-        if (branchInfo == null) {
-            throw new IllegalArgumentException("Branch provenance is required.");
-        }
-        startInternal(metadata, initialState, branchInfo);
-    }
-
-    private void startInternal(ReplayRecording.Metadata metadata, byte[] initialState,
-                               ReplayRecording.BranchInfo branchInfo) {
+    public synchronized void start(GameIdentity identity, byte[] initialState,
+                                   int overclockPercent) {
         if (recording) throw new IllegalStateException("A Replay is already being recorded.");
-        if (metadata == null || initialState == null || initialState.length == 0
+        if (identity == null || initialState == null || initialState.length == 0
                 || initialState.length > ReplayRecording.MAX_STATE_BYTES) {
-            throw new IllegalArgumentException("Replay metadata and an initial state are required.");
+            throw new IllegalArgumentException("Replay identity and an initial state are required.");
         }
-        this.metadata = metadata;
+        this.identity = identity;
         this.initialState = initialState.clone();
-        this.events.clear();
-        this.frameCount = 0;
-        this.lastPlayerOne = -1;
-        this.lastPlayerTwo = -1;
-        this.branchInfo = branchInfo;
-        this.recording = true;
+        this.overclockPercent = overclockPercent;
+        events.clear();
+        frameCount = 0;
+        recording = true;
     }
 
     /** Call exactly once after each native frame that used these logical input masks. */
@@ -55,28 +39,39 @@ public final class ReplayRecorder {
         if (frameCount >= ReplayRecording.MAX_FRAMES) {
             throw new IllegalStateException("Replay reached the maximum supported duration.");
         }
-        if (events.isEmpty() || playerOne != lastPlayerOne || playerTwo != lastPlayerTwo) {
+        ReplayRecording.InputEvent last = events.isEmpty() ? null : events.get(events.size() - 1);
+        if (last == null || playerOne != last.getPlayerOne() || playerTwo != last.getPlayerTwo()) {
             if (events.size() >= ReplayRecording.MAX_EVENTS) {
                 throw new IllegalStateException("Replay contains too many input changes.");
             }
             events.add(new ReplayRecording.InputEvent(frameCount, playerOne, playerTwo));
-            lastPlayerOne = playerOne;
-            lastPlayerTwo = playerTwo;
         }
         frameCount++;
+    }
+
+    /** Forgets everything after the first {@code frames} frames, as Rewind does. */
+    public synchronized void truncate(long frames) {
+        if (!recording || frames < 0 || frames >= frameCount) return;
+        while (!events.isEmpty() && events.get(events.size() - 1).getFrame() >= frames) {
+            events.remove(events.size() - 1);
+        }
+        frameCount = frames;
     }
 
     public synchronized boolean isRecording() { return recording; }
 
     public synchronized long getFrameCount() { return frameCount; }
 
+    /** Ends the recording. Returns null when no frame was captured. */
     public synchronized ReplayRecording finish() {
-        if (!recording) throw new IllegalStateException("No Replay recording is active.");
+        if (!recording) return null;
         recording = false;
-        ReplayRecording result = new ReplayRecording(
-                metadata, initialState, frameCount, new ArrayList<>(events), branchInfo);
-        clearWorkingData();
-        return result;
+        try {
+            return frameCount < 1 ? null : new ReplayRecording(
+                    identity, initialState, frameCount, events, overclockPercent);
+        } finally {
+            clearWorkingData();
+        }
     }
 
     public synchronized void cancel() {
@@ -87,11 +82,8 @@ public final class ReplayRecorder {
     private void clearWorkingData() {
         if (initialState != null) java.util.Arrays.fill(initialState, (byte) 0);
         initialState = null;
-        metadata = null;
-        branchInfo = null;
+        identity = null;
         events.clear();
         frameCount = 0;
-        lastPlayerOne = -1;
-        lastPlayerTwo = -1;
     }
 }

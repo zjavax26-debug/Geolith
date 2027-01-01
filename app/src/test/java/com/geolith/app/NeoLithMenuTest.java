@@ -15,8 +15,7 @@ public class NeoLithMenuTest {
         assertEquals(NeoLithMenu.PAGE_MAIN, page.id);
         assertNull(page.title);
         String[] ids = {NeoLithMenu.OPEN_CONTROLS, NeoLithMenu.DIRECTORIES,
-                NeoLithMenu.OPEN_AUDIO, NeoLithMenu.MACHINE, NeoLithMenu.REPLAY,
-                NeoLithMenu.OPEN_MISC};
+                NeoLithMenu.OPEN_AUDIO, NeoLithMenu.MACHINE, NeoLithMenu.OPEN_MISC};
         assertEquals(ids.length, page.entries.size());
         for (int i = 0; i < ids.length; i++) {
             assertEquals(ids[i], page.entries.get(i).id);
@@ -63,6 +62,8 @@ public class NeoLithMenuTest {
             }
         }
         assertTrue("MISC must expose intro timing controls", found);
+        assertEquals("REPLAYS live in MISC", NeoLithMenu.REPLAY,
+                page.entries.get(page.entries.size() - 2).id);
         assertEquals(NeoLithMenu.BACK, page.entries.get(page.entries.size() - 1).id);
     }
 
@@ -75,7 +76,7 @@ public class NeoLithMenuTest {
     }
 
     @Test
-    public void controlsPageLeavesRewindAndTasToTheInGameMenu() {
+    public void controlsPageLeavesRewindToTheInGameMenu() {
         NeoLithMenu.Page page = NeoLithMenu.build(
                 NeoLithMenu.PAGE_CONTROLS, new NeoLithMenu.State());
         assertEquals(2, page.entries.size());

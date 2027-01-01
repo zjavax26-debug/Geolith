@@ -51,6 +51,7 @@ import com.geolith.app.emu.GeolithActivity;
 import com.geolith.app.replay.ReplayCodec;
 import com.geolith.app.replay.ReplayRecording;
 import com.geolith.app.replay.ReplayStore;
+import com.geolith.app.state.GameIdentity;
 
 import java.io.File;
 import java.io.ByteArrayOutputStream;
@@ -180,7 +181,6 @@ public final class MainActivity extends Activity {
     private TextView folderStatus;
     private Button arcadeModeButton;
     private Button consoleModeButton;
-    private Button replaysButton;
     private Button themeButton;
     private AlertDialog replayDialog;
     private boolean folderPickerInProgress;
@@ -350,10 +350,6 @@ public final class MainActivity extends Activity {
         content.addView(toggleRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
 
-        replaysButton = createButton("REPLAYS", false);
-        addButtonTo(content, replaysButton);
-        replaysButton.setOnClickListener(view -> showReplayWindow());
-
         setContentView(content);
         applySystemBarColors();
         refreshRomLibrary();
@@ -509,6 +505,7 @@ public final class MainActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Choose ROM folder");
+        menu.getMenu().add("Replays");
         menu.getMenu().add("Change Theme");
         if ("default".equals(selectedMainTheme)) {
             menu.getMenu().add("Skin");
@@ -518,6 +515,10 @@ public final class MainActivity extends Activity {
             String itemTitle = item.getTitle().toString();
             if ("Choose ROM folder".equals(itemTitle)) {
                 openRomFolderPicker();
+                return true;
+            }
+            if ("Replays".equals(itemTitle)) {
+                showReplayWindow();
                 return true;
             }
             if ("Change Theme".equals(itemTitle)) {
@@ -1405,7 +1406,7 @@ public final class MainActivity extends Activity {
     private void showNeoControlsInfo() {
         new AlertDialog.Builder(this)
                 .setTitle("CONTROLS")
-                .setMessage("Touch controls, layout editing, Rewind and TAS buttons are set up while a game is running: tap MENU.")
+                .setMessage("Touch controls, layout editing, Rewind and Replay recording are set up while a game is running: tap MENU.")
                 .setPositiveButton("OK", null)
                 .show();
     }
@@ -2803,7 +2804,7 @@ public final class MainActivity extends Activity {
                 replayLibraryStatus.setText(count + " Replay file(s)");
                 if (count == 0) {
                     addInfoCard(replayList, "No Replays yet",
-                            "Start a game, press REC, play, then press STOP. The completed .ngreplay file will appear here.");
+                            "Start a game and press REC (or turn on automatic recording in the in-game menu). Your .rpl files will appear here.");
                     return;
                 }
                 for (File file : loadedFiles) addReplayRow(file);
@@ -2823,7 +2824,8 @@ public final class MainActivity extends Activity {
         card.addView(title);
 
         TextView details = new TextView(this);
-        details.setText(String.format(Locale.US, "%.1f KB • Tap to validate and view Replay details",
+        details.setText(String.format(Locale.US, "%s • %.1f KB • Tap for details",
+                ReplayStore.isAutomatic(file) ? "Automatic" : "Manual",
                 file.length() / 1024.0));
         details.setTextColor(secondaryText);
         details.setTextSize(12);
@@ -2868,24 +2870,18 @@ public final class MainActivity extends Activity {
     }
 
     private void showReplayDetails(File file, ReplayRecording replay) {
-        ReplayRecording.Metadata metadata = replay.getMetadata();
+        GameIdentity identity = replay.getIdentity();
+        long seconds = (long) replay.getDurationSeconds();
         StringBuilder details = new StringBuilder();
-        details.append(metadata.getSystemType().toUpperCase(Locale.ROOT))
-                .append(" / ").append(metadata.getRegion().toUpperCase(Locale.ROOT))
-                .append("\n").append(replay.getFrameCount()).append(" frames • ")
-                .append(String.format(Locale.US, "%.1f seconds", replay.getDurationSeconds()))
-                .append("\n").append(replay.getEvents().size()).append(" input changes");
-        if (replay.isBranch()) {
-            ReplayRecording.BranchInfo branch = replay.getBranchInfo();
-            details.append("\n\nTAS branch")
-                    .append("\nSource frame: ").append(branch.getSourceFrame())
-                    .append("\nSource Replay SHA-256: ")
-                    .append(branch.getSourceReplaySha256());
+        details.append(identity.getSystemType().toUpperCase(Locale.ROOT))
+                .append(" / ").append(identity.getRegion().toUpperCase(Locale.ROOT))
+                .append(String.format(Locale.US, "\nLength %02d:%02d", seconds / 60, seconds % 60));
+        if (replay.getOverclockPercent() != 100) {
+            details.append("\nCPU clock ").append(replay.getOverclockPercent()).append('%');
         }
 
         new AlertDialog.Builder(this)
-                .setTitle(metadata.getGameId().toUpperCase(Locale.ROOT)
-                        + (replay.isBranch() ? " • TAS BRANCH" : ""))
+                .setTitle(identity.getGameId().toUpperCase(Locale.ROOT))
                 .setMessage(details.toString())
                 .setPositiveButton("Play Replay",
                         (dialog, which) -> launchReplay(file, replay))
@@ -2905,7 +2901,7 @@ public final class MainActivity extends Activity {
             String preparedRegion = null;
             String error = null;
             try {
-                ReplayRecording.Metadata metadata = replay.getMetadata();
+                GameIdentity metadata = replay.getIdentity();
                 rom = findRomForReplay(metadata);
                 bios = findBiosUriForSystem(metadata.getSystemType());
                 preparedRegion = inspectBiosRegion(bios, metadata.getSystemType());
@@ -2935,7 +2931,7 @@ public final class MainActivity extends Activity {
                             .show();
                     return;
                 }
-                ReplayRecording.Metadata metadata = replay.getMetadata();
+                GameIdentity metadata = replay.getIdentity();
                 Intent intent = new Intent(this, GeolithActivity.class);
                 intent.putExtra(GeolithActivity.EXTRA_NEO_PATH, matchedRom.getAbsolutePath());
                 intent.putExtra(GeolithActivity.EXTRA_SYSTEM_DIRECTORY,
@@ -2952,7 +2948,7 @@ public final class MainActivity extends Activity {
         worker.start();
     }
 
-    private File findRomForReplay(ReplayRecording.Metadata metadata) throws IOException {
+    private File findRomForReplay(GameIdentity metadata) throws IOException {
         File expected = new File(getConvertedDirectory(), metadata.getRomFileName());
         if (expected.isFile()
                 && metadata.getRomSha256().equalsIgnoreCase(ReplayCodec.sha256File(expected))) {
@@ -2992,7 +2988,7 @@ public final class MainActivity extends Activity {
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("The selected file could not be opened.");
                 ReplayRecording replay = ReplayCodec.read(input);
-                File saved = new ReplayStore(getApplicationContext()).save(replay);
+                File saved = new ReplayStore(getApplicationContext()).save(replay, false);
                 importedFileName = saved.getName();
             } catch (Exception exception) {
                 error = exception.getMessage();

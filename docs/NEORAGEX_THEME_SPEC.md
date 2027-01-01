@@ -99,12 +99,11 @@ NeoRAGEx PC plays one short sound when a button is pressed: a very short bright 
 
 ```
 OPTIONS
-  CONTROLS         -> PLAYER CONTROLS (info), BACK TO MAIN (Rewind/TAS switches are in the in-game menu)
+  CONTROLS         -> PLAYER CONTROLS (info), BACK TO MAIN (the Rewind switch is in the in-game menu)
   DIRECTORIES      -> ROM folder picker
   AUDIO OPTIONS    -> SOUNDS < ON/OFF >, VOLUME < n% >, BACK TO MAIN
   MACHINE SETTINGS -> MVS / AES
-  REPLAY & TAS     -> Replay library
-  MISC OPTIONS     -> THEME FILES, CHANGE THEME, BACK TO MAIN
+  MISC OPTIONS     -> THEME FILES, CHANGE THEME, STARTUP ANIMATION, REPLAYS, BACK TO MAIN
 ```
 
 Entries are plain centred text that turns yellow (#F1FA15) while pressed, with a grey disabled state. Sub-menus show their own title at the top, as on PC. `NeoLithMenu` holds the structure; `MainActivity.onNeoMenuEntry` decides what each entry does, so no Geolith behaviour is duplicated.

@@ -1,7 +1,5 @@
 package com.geolith.app.state;
 
-import com.geolith.app.replay.ReplayRecording;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -35,18 +33,18 @@ public final class SaveStateCodec {
         if (state == null) throw new IllegalArgumentException("Save state is required.");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
-            ReplayRecording.Metadata metadata = state.getMetadata();
+            GameIdentity identity = state.getIdentity();
             out.write(MAGIC);
             out.writeInt(1);
             out.writeLong(state.getCapturedAtMillis());
-            out.writeUTF(metadata.getGameId());
-            out.writeUTF(metadata.getRomFileName());
-            out.writeUTF(metadata.getRomSha256());
-            out.writeUTF(metadata.getBiosSha256());
-            out.writeUTF(metadata.getCoreVersion());
-            out.writeUTF(metadata.getSystemType());
-            out.writeUTF(metadata.getRegion());
-            out.writeDouble(metadata.getFrameRateHz());
+            out.writeUTF(identity.getGameId());
+            out.writeUTF(identity.getRomFileName());
+            out.writeUTF(identity.getRomSha256());
+            out.writeUTF(identity.getBiosSha256());
+            out.writeUTF(identity.getCoreVersion());
+            out.writeUTF(identity.getSystemType());
+            out.writeUTF(identity.getRegion());
+            out.writeDouble(identity.getFrameRateHz());
 
             byte[] compressed = compress(state.getPayload());
             if (compressed.length == 0 || compressed.length > SaveStateFile.MAX_STATE_BYTES) {
@@ -159,10 +157,10 @@ public final class SaveStateCodec {
 
             byte[] payload = decompress(compressed, SaveStateFile.MAX_STATE_BYTES);
             try {
-                ReplayRecording.Metadata metadata = new ReplayRecording.Metadata(
+                GameIdentity identity = new GameIdentity(
                         gameId, romFileName, romSha256, biosSha256,
                         coreVersion, systemType, region, fps);
-                return new SaveStateFile(metadata, timestamp, payload);
+                return new SaveStateFile(identity, timestamp, payload);
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Save-state metadata is invalid: " + exception.getMessage(), exception);
             }

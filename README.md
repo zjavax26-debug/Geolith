@@ -9,7 +9,7 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 - Neo Geo AES/MVS only.
 - Keep the APK small and avoid bundling unrelated runtimes.
 - Read game and BIOS ZIPs directly from one user-selected folder with a persistent Android folder grant; never copy the source archives into the app.
-- Retain legacy .ngcombo.json imports while replacing the old combo concept with full-match Replay and TAS. The `.gg` example is a compact-size reference only, not a format sample for reverse engineering.
+- Retain legacy .ngcombo.json imports while replacing the old combo concept with full-match Replay. The `.gg` example is a compact-size reference only, not a format sample for reverse engineering.
 
 ## Components
 
@@ -17,9 +17,9 @@ Geolith is a lightweight Android emulator for Neo Geo AES/MVS games, built aroun
 |---|---|
 | Geolith core | Neo Geo AES/MVS emulation, cartridge boards, video, audio and runtime protection |
 | Lithogen | Builds supported Neo Geo ZIP sets into .NEO cartridge images |
-| Android app | Persistent SAF ROM/BIOS folder, in-place source access, private converted-image library, MVS/AES launch, touch controls and Replay/TAS library |
+| Android app | Persistent SAF ROM/BIOS folder, in-place source access, private converted-image library, MVS/AES launch, touch controls and Replay library |
 | JNI bridge | Starts the core, runs frames, transfers video/audio and forwards input |
-| Replay/input layer | Captures and replays both players at the native frame boundary; .ngreplay files contain compressed initial states, delta-encoded inputs and integrity checks |
+| Replay/input layer | Captures and replays both players at the native frame boundary; .rpl files contain compressed initial states, delta-encoded inputs and integrity checks |
 
 Geolith consumes .NEO cartridge images rather than raw game ZIPs. The selected source folder remains the source of truth: game ZIPs and BIOS ZIPs are opened through their Android document descriptors, not copied into the app or cache. Converted .NEO images are stored privately in Geolith while their matching source ZIP remains in the selected folder. Changing the selected ROM folder clears all converted .NEO images from the previous folder; a normal folder scan also removes any converted image whose source ZIP has been deleted or renamed.
 
@@ -47,7 +47,7 @@ There is no DAT import step: the supported game catalog and its conversion recip
 
 ## Interface themes
 
-The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoLith** theme (inspired by NeoRAGEx PC) now has GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews, a panning WebP background, a one-time first-page startup animation that follows the NeoRAGEx PC frame-drawing order (tap to skip), PC-style OPTIONS menu with sub-menus, procedural button sounds (can be switched off or replaced by your own `res/raw/neolith_click.wav`), transparent preview panel, bitmap-style Pixel Operator Mono text and a classic arrow/drag scrollbar. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay/TAS logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
+The current home screen is the **Default** theme. Its Classic/Neon **Skin** and Auto/Light/Dark **Mode** choices are separate overflow-menu options and apply only to Default. The **NeoLith** theme (inspired by NeoRAGEx PC) now has GAMES/PREVIEW and OPTIONS/EVENTS pages, horizontal navigation, lazy-loaded previews, a panning WebP background, a one-time first-page startup animation that follows the NeoRAGEx PC frame-drawing order (tap to skip), PC-style OPTIONS menu with sub-menus, procedural button sounds (can be switched off or replaced by your own `res/raw/neolith_click.wav`), transparent preview panel, bitmap-style Pixel Operator Mono text and a classic arrow/drag scrollbar. Both themes reuse Geolith's existing catalog, ROM conversion, emulation and Replay logic. The implementation plan and preview archive naming rules are documented in [docs/NEORAGEX_THEME_SPEC.md](docs/NEORAGEX_THEME_SPEC.md).
 
 ## In-game controls
 
@@ -56,43 +56,35 @@ The current home screen is the **Default** theme. Its Classic/Neon **Skin** and 
 - **Sensibilidad del Stick** changes with each tap: Stick 1 to Stick 6 (the ring grows and the stick needs a longer throw), then DPAD. With **Palo Suave** off the stick only rests in the centre or on eight points.
 - The default screen has START, COIN, LOAD, MENU, the stick and A, B, C, D. COIN is also the AES **Select** button: Geolith reads both from the same input.
 - **Software Macro** adds or removes the combination buttons (AB, AC, AD, BC, BD, CD, ABC, ABD, BCD, ABCD).
-- **Extra Button** and **Extra Button2** can Load, Save, switch between player 1 and 2, Pause, Rewind or stay hidden.
+- **Extra Button** and **Extra Button2** can Load, Save, switch between player 1 and 2, Pause, Rewind, record or stay hidden.
 - **Controles: Táctil** opens the layout editor over the running game: tap to select several controls, drag to move them, resize or fade with the slider, snap to a grid, Undo, Reset and Done. A layout can apply to the system (MVS/AES) or to one game only.
 - With **Usar controlador**, **Controles: Hardware** maps the gamepad per port (P1/P2) and per system or game. The first controller drives the selected player and a second one drives the other.
 - **Display**: scale, scanlines, smoothing, auto rotate, play time and a framed background picture.
-- **System**: mute, frame skip, save states, per-game auto-save, Rewind and TAS Buttons switches (off by default), the MVS service button and restart.
-- **Overclock CPU** (System) runs the 68000 at 125%, 150%, 175% or 200% and is remembered for each game. It does not speed the game up: it reduces the slowdown the original hardware had in busy scenes. It can cause glitches. Replays cannot be recorded or played while it is on. The levels need `patches/geolith/apply-overclock-levels.py`, which the workflows run.
+- **System**: mute, frame skip, save states, per-game auto-save, Replay recording, the Rewind switch (off by default), the MVS service button and restart.
+- **Overclock CPU** (System) runs the 68000 at 125%, 150%, 175% or 200% and is remembered for each game. It does not speed the game up: it reduces the slowdown the original hardware had in busy scenes. It can cause glitches. A Replay remembers the clock it was recorded with. The levels need `patches/geolith/apply-overclock-levels.py`, which the workflows run.
 - **Picture in Picture** (System, off by default): leaving the game shrinks it to a floating window that keeps running, so the home screen and the ROM list stay usable. Choosing another game there replaces it.
+
+## Save states
+
+- Every game has its own five slots plus one automatic state. A slot shows when it was saved and asks before being overwritten.
+- A state only loads with the same `.NEO` image, BIOS, system, region and core version.
+- Slots made by earlier versions, which all games shared, move to the game they were saved from.
+- **Auto-save** (ask / always / off) is written when you leave a game after playing it for at least ten seconds.
 
 ## Replay
 
-- Press **REC** during gameplay to capture a core save-state checkpoint, then record P1/P2 logical button snapshots for each emulated frame.
-- Press **STOP** to write a compact `.ngreplay` file to the local Replay Library.
-- The Replay Library supports import, export, delete and playback. Playback requires the exact same `.NEO` image, Geolith core version, BIOS contents, system and region.
-- The file stores input changes rather than audio/video. Playback regenerates audiovisual output by running the emulation core.
-- The initial serialized state is compressed and included so a replay can begin from the precise point where recording started.
-- Pause during a Replay and press **BRANCH P1** or **BRANCH P2** to create a TAS continuation. The selected player becomes live; the other player's inputs continue from the source Replay while it has remaining frames.
-- Press **STOP** to save the branch as a separate Replay. It stores a compressed checkpoint from the fork frame and the source Replay SHA-256/frame index. The source file is never overwritten.
-- Replay format version 2 stores branch provenance and remains able to read version 1 linear Replays.
+- Record with the **REC** touch button, the **Grabar ahora** action in System, an Extra Button or a mapped gamepad button. Tap again to stop. **Grabar al empezar cada partida** records every game automatically; only the newest 20 automatic recordings are kept, and ones shorter than ten seconds are dropped.
+- Loading a state, restarting the game, changing the CPU clock or pressing the service button ends the recording, because button presses cannot describe that jump. With automatic recording on, a new one starts.
+- Replays are watched from **MISC OPTIONS > REPLAYS** (NeoLith) or the overflow menu (Default), which can also import, export and delete them.
+- The player bar pauses, plays at 1x/2x/4x, starts over and exits.
+- Watching a Replay uses a temporary save folder, so it never changes your memory card, NVRAM or high scores.
+- A `.rpl` file holds the starting state and the button changes of both players, not video. Playback needs the same `.NEO` image, core version, BIOS, system and region. Older `.ngreplay` files are renamed and remain readable.
 
-The current implementation supports full-length Replay, five independent save-state slots, pause/resume, exact one-frame advance and TAS branching from a paused Replay. A branch captures its own core state, lets one player take live control while the other continues the source Replay, and saves as a separate `.ngreplay` file with source provenance. Frame-level editing and timeline seeking remain future work.
+## Rewind
 
-## Pause and Frame Advance
-
-- **PAUSE** stops the emulation loop at a native frame boundary; video remains on the last completed image and Android audio playback pauses.
-- **RESUME** continues normal-speed emulation.
-- **STEP 1F** is enabled only while paused and grants exactly one native `retro_run()` call per press. Multiple requests can queue up to a bounded limit, and the game remains paused afterwards.
-- Frame Advance works during live gameplay and Replay recording/playback. Save-state and Replay control requests can be serviced while paused without accidentally advancing the game.
-
-## Live Rewind
-
-- Ordinary live gameplay keeps a rolling rewind history of up to five seconds in app memory.
-- The app captures a Geolith save-state checkpoint approximately every 0.5 seconds and stores the exact logical P1/P2 input pair for every intervening frame.
-- Rewind checkpoint memory is capped at 32 MB. If the cap or the device's available history requires it, older checkpoints are discarded and the button shows the actual retained rewind duration.
-- Automatic Rewind can be enabled or disabled in the in-game menu (MENU > Controles > Rewind). The preference is saved.
-- Each **REWIND** tap restores exactly one preceding checkpoint (normally 0.5 seconds), and the game remains paused. Additional taps step farther back without resuming.
-- **CONTINUE** resumes from the selected checkpoint and discards the later alternate future.
-- Rebuild does not render intermediate frames or play their audio. The rewind ring is separate from Replay/TAS and is disabled during Replay recording/playback, TAS branching, and save-state operations.
+- Switch it on in System, then **hold REWIND** (touch, Extra Button or gamepad) to run the game backwards; let go to continue from there.
+- About thirty seconds are kept. A snapshot is taken every three frames and stored as the difference from the next one.
+- Rewinding while recording also removes those frames from the recording.
 
 ## Device verification
 

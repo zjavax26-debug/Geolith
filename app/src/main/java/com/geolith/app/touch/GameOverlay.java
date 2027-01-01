@@ -34,13 +34,15 @@ public final class GameOverlay
         String systemType();
         boolean isRewindEnabled();
         void setRewindEnabled(boolean enabled);
-        boolean isTasEnabled();
-        void setTasEnabled(boolean enabled);
+        /** Rewinds for as long as any source holds it. */
+        void holdRewind(String source, boolean held);
+        boolean isRecording();
+        void toggleRecording();
+        /** True while this screen is showing a Replay instead of a game. */
+        boolean isReplay();
         int player();
         void setPlayer(int player);
         void onTouchMask(int mask);
-        /** A REWIND, CONTINUE or TAS control was tapped. */
-        void onControl(String id);
         void saveState();
         void loadState();
         void togglePause();
@@ -69,9 +71,9 @@ public final class GameOverlay
     private static final String[] SCREEN_MODES = {"Ajustar", "4:3", "Estirar", "Píxel entero"};
     private static final String[] EXTRA_IDS = {TouchSettings.EXTRA_LOAD, TouchSettings.EXTRA_SAVE,
             TouchSettings.EXTRA_PLAYER, TouchSettings.EXTRA_PAUSE, TouchSettings.EXTRA_REWIND,
-            TouchSettings.EXTRA_NONE};
+            TouchSettings.EXTRA_RECORD, TouchSettings.EXTRA_NONE};
     private static final String[] EXTRA_NAMES =
-            {"Load", "Save", "Cambiar J1 / J2", "Pause", "Rewind", "Ninguno"};
+            {"Load", "Save", "Cambiar J1 / J2", "Pause", "Rewind", "Grabar (REC)", "Ninguno"};
     private static final String[] EFFECTS = {"Ninguno", "Scanlines suaves", "Scanlines"};
     private static final String[] AUTOSAVE_IDS = {TouchSettings.AUTOSAVE_ASK,
             TouchSettings.AUTOSAVE_ALWAYS, TouchSettings.AUTOSAVE_OFF};
@@ -87,6 +89,7 @@ public final class GameOverlay
     private final LayoutEditorPanel editor;
     private final Vibrator vibrator;
     private String editingKey;
+    private String recordLabel = "REC";
 
     public GameOverlay(Activity activity, FrameLayout root, TouchSettings settings, Game game) {
         this.activity = activity;
@@ -170,28 +173,46 @@ public final class GameOverlay
 
         List<String> macros = macros();
         controls.setMacroOrder(macros);
-        boolean pad = !usesController() || isEditing();
+        // A Replay plays by itself: only the menu button stays.
+        boolean live = !game.isReplay() || isEditing();
+        boolean pad = live && (!usesController() || isEditing());
         for (ControlLayout.Spec spec : ControlLayout.specs()) {
             if (spec.kind != ControlLayout.Kind.ACTION) controls.setElementVisible(spec.id, pad);
         }
         for (String id : ControlLayout.MACRO_IDS) {
             controls.setElementVisible(id, pad && macros.contains(id));
         }
-        applyExtra(1, ControlLayout.EXTRA);
-        applyExtra(2, ControlLayout.EXTRA2);
-        controls.setElementVisible(ControlLayout.REWIND, game.isRewindEnabled());
-        controls.setElementVisible(ControlLayout.CONTINUE, game.isRewindEnabled());
-        for (String id : ControlLayout.TAS_IDS) {
-            controls.setElementVisible(id, game.isTasEnabled());
-        }
+        applyExtra(1, ControlLayout.EXTRA, live);
+        applyExtra(2, ControlLayout.EXTRA2, live);
+        controls.setElementHold(ControlLayout.REWIND, true);
+        controls.setElementVisible(ControlLayout.REWIND, live && game.isRewindEnabled());
+        controls.setElementVisible(ControlLayout.RECORD,
+                live && settings.getBoolean(TouchSettings.Flag.RECORD_BUTTON));
+        controls.setElementLabel(ControlLayout.RECORD, recordLabel);
     }
 
-    private void applyExtra(int button, String id) {
+    private void applyExtra(int button, String id, boolean live) {
         String extra = settings.extraAction(button);
-        controls.setElementVisible(id, !TouchSettings.EXTRA_NONE.equals(extra));
+        controls.setElementVisible(id, live && !TouchSettings.EXTRA_NONE.equals(extra));
+        controls.setElementHold(id,
+                TouchSettings.EXTRA_REWIND.equals(extra) && game.isRewindEnabled());
+        String label = extra.toUpperCase(Locale.ROOT);
         // The player button shows who is being controlled right now.
-        controls.setElementLabel(id, TouchSettings.EXTRA_PLAYER.equals(extra)
-                ? "P" + game.player() : extra.toUpperCase(Locale.ROOT));
+        if (TouchSettings.EXTRA_PLAYER.equals(extra)) label = "P" + game.player();
+        if (TouchSettings.EXTRA_RECORD.equals(extra)) label = recordLabel;
+        controls.setElementLabel(id, label);
+    }
+
+    /** "REC" when idle, the elapsed time while recording. */
+    public void setRecordLabel(String label) {
+        recordLabel = label;
+        controls.setElementLabel(ControlLayout.RECORD, label);
+        for (int button = 1; button <= 2; button++) {
+            if (TouchSettings.EXTRA_RECORD.equals(settings.extraAction(button))) {
+                controls.setElementLabel(
+                        button == 1 ? ControlLayout.EXTRA : ControlLayout.EXTRA2, label);
+            }
+        }
     }
 
     private void runExtra(int button) {
@@ -200,10 +221,9 @@ public final class GameOverlay
         else if (TouchSettings.EXTRA_SAVE.equals(extra)) game.saveState();
         else if (TouchSettings.EXTRA_PLAYER.equals(extra)) swapPlayer();
         else if (TouchSettings.EXTRA_PAUSE.equals(extra)) game.togglePause();
-        else if (TouchSettings.EXTRA_REWIND.equals(extra)) {
-            if (game.isRewindEnabled()) game.onControl(ControlLayout.REWIND);
-            else toast("Activa Rewind en System.");
-        }
+        else if (TouchSettings.EXTRA_RECORD.equals(extra)) game.toggleRecording();
+        // With Rewind on the button is held (see onHold); only "off" gets here.
+        else if (TouchSettings.EXTRA_REWIND.equals(extra)) toast("Activa Rewind en System.");
     }
 
     private void swapPlayer() {
@@ -227,6 +247,10 @@ public final class GameOverlay
         }
         if (isOpen()) return;
         if (action == HardwareMap.Action.SWAP) swapPlayer();
+        else if (action == HardwareMap.Action.REWIND) {
+            if (game.isRewindEnabled()) game.holdRewind("pad", true);
+            else toast("Activa Rewind en System.");
+        } else if (action == HardwareMap.Action.RECORD) game.toggleRecording();
         else if (action == HardwareMap.Action.SAVE) game.saveState();
         else if (action == HardwareMap.Action.LOAD) game.loadState();
         else if (action == HardwareMap.Action.EXIT) {
@@ -235,6 +259,10 @@ public final class GameOverlay
                     .setNegativeButton("Cancelar", null)
                     .show();
         }
+    }
+
+    public void onCommandReleased(HardwareMap.Action action) {
+        if (action == HardwareMap.Action.REWIND) game.holdRewind("pad", false);
     }
 
     // ----- Touch controls -----
@@ -252,9 +280,14 @@ public final class GameOverlay
             runExtra(1);
         } else if (ControlLayout.EXTRA2.equals(id)) {
             runExtra(2);
-        } else {
-            game.onControl(id);
+        } else if (ControlLayout.RECORD.equals(id)) {
+            game.toggleRecording();
         }
+    }
+
+    @Override
+    public void onHold(String id, boolean held) {
+        game.holdRewind(id, held);
     }
 
     @Override
@@ -395,7 +428,7 @@ public final class GameOverlay
             if (game.setOverclock(TouchSettings.nextOverclock(overclock))) {
                 menu.refresh();
             } else {
-                toast("No se puede cambiar durante un Replay, una grabación o un Rewind.");
+                toast("No se puede cambiar durante un Replay.");
             }
         });
         menu.header("SAVE STATES");
@@ -405,13 +438,19 @@ public final class GameOverlay
         menu.action("Auto-save", AUTOSAVE_NAMES[mode], () ->
                 choose("Auto-save", AUTOSAVE_NAMES, mode, which ->
                         settings.setAutoSave(AUTOSAVE_IDS[which])));
+        menu.header("REPLAY");
+        if (!game.isReplay()) {
+            menu.action(game.isRecording() ? "Detener y guardar" : "Grabar ahora",
+                    null, () -> {
+                onDismiss();
+                game.toggleRecording();
+            });
+        }
+        toggle("Grabar al empezar cada partida", TouchSettings.Flag.AUTO_RECORD);
+        toggle("Botón REC en pantalla", TouchSettings.Flag.RECORD_BUTTON);
         menu.header("INTERRUPTORES");
-        menu.toggle("Rewind", game.isRewindEnabled(), value -> {
+        menu.toggle("Rewind (mantener pulsado)", game.isRewindEnabled(), value -> {
             game.setRewindEnabled(value);
-            apply();
-        });
-        menu.toggle("TAS Buttons", game.isTasEnabled(), value -> {
-            game.setTasEnabled(value);
             apply();
         });
         if ("mvs".equalsIgnoreCase(game.systemType())) {

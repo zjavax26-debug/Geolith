@@ -55,21 +55,10 @@ public final class ControlLayout {
     public static final String EXTRA2 = "extra2";
     public static final String MENU = "menu";
     public static final String REWIND = "rewind";
-    public static final String CONTINUE = "continue";
-    public static final String TAS_REC = "tas_rec";
-    public static final String TAS_STOP = "tas_stop";
-    public static final String TAS_PLAY = "tas_play";
-    public static final String TAS_PAUSE = "tas_pause";
-    public static final String TAS_STEP = "tas_step";
-    public static final String TAS_EDIT = "tas_edit";
-    public static final String TAS_EVENTS = "tas_events";
-    public static final String TAS_BRANCH_P1 = "tas_p1";
-    public static final String TAS_BRANCH_P2 = "tas_p2";
+    public static final String RECORD = "record";
 
     /** Button combinations; shown only after being added in Software Macro. */
     public static final String[] MACRO_IDS = {AB, AC, AD, BC, BD, CD, ABC, ABD, BCD, ABCD};
-    public static final String[] TAS_IDS = {TAS_REC, TAS_STOP, TAS_PLAY, TAS_PAUSE, TAS_STEP,
-            TAS_EDIT, TAS_EVENTS, TAS_BRANCH_P1, TAS_BRANCH_P2};
 
     /** Fixed description of a control. */
     public static final class Spec {
@@ -139,16 +128,7 @@ public final class ControlLayout {
         action(EXTRA2, "EXTRA 2", 1222, 92);
         action(MENU, "MENU", 1535, 92);
         action(REWIND, "REWIND", 77, 160);
-        action(CONTINUE, "CONTINUE", 234, 160);
-        action(TAS_REC, "REC", 400, 40);
-        action(TAS_STOP, "STOP", 550, 40);
-        action(TAS_PLAY, "PLAY LAST", 700, 40);
-        action(TAS_PAUSE, "PAUSE", 850, 40);
-        action(TAS_STEP, "STEP 1F", 1000, 40);
-        action(TAS_EDIT, "EDIT INPUT", 400, 94);
-        action(TAS_EVENTS, "EVENTS", 550, 94);
-        action(TAS_BRANCH_P1, "BRANCH P1", 700, 94);
-        action(TAS_BRANCH_P2, "BRANCH P2", 850, 94);
+        action(RECORD, "REC", 234, 160);
     }
 
     private static void add(String id, String label, Kind kind, int mask,

@@ -32,6 +32,8 @@ public final class TouchControlsView extends View {
         void onGameMask(int mask);
         void onAction(String id);
         void onPress();
+        /** A control set up with setElementHold was pressed or let go. */
+        default void onHold(String id, boolean held) { }
         /** Edit mode: a control was selected or changed. */
         void onEditChanged();
     }
@@ -51,6 +53,7 @@ public final class TouchControlsView extends View {
         int mask;
         boolean stick;
         boolean buttons;
+        boolean hold;
         final Set<String> held = new HashSet<>();
     }
 
@@ -72,6 +75,9 @@ public final class TouchControlsView extends View {
     private final Map<Integer, Pointer> pointers = new HashMap<>();
     private final Set<String> hidden = new HashSet<>();
     private final Set<String> disabled = new HashSet<>();
+    /** Controls that act while held instead of when released. */
+    private final Set<String> holdControls = new HashSet<>();
+    private final Set<String> holding = new HashSet<>();
     private final Map<String, String> labels = new HashMap<>();
     private final ArrayDeque<TrailPoint> trail = new ArrayDeque<>();
     private final ArrayDeque<String> undo = new ArrayDeque<>();
@@ -136,6 +142,10 @@ public final class TouchControlsView extends View {
     public void setElementEnabled(String id, boolean enabled) {
         boolean changed = enabled ? disabled.remove(id) : disabled.add(id);
         if (changed) invalidate();
+    }
+
+    public void setElementHold(String id, boolean hold) {
+        if (hold ? holdControls.add(id) : holdControls.remove(id)) releaseElement(id);
     }
 
     public void setElementLabel(String id, String label) {
@@ -389,6 +399,7 @@ public final class TouchControlsView extends View {
             if (disabled.contains(spec.id)) return;
             pointer.element = spec.id;
             pointer.mask = spec.mask;
+            pointer.hold = holdControls.contains(spec.id);
         }
         pointers.put(pointerId, pointer);
         if (listener != null && (pointer.element != null || !pointer.held.isEmpty())) {
@@ -429,7 +440,7 @@ public final class TouchControlsView extends View {
         }
         publish();
         invalidate();
-        if (pointer.element == null) return;
+        if (pointer.element == null || pointer.hold) return;
         ControlLayout.Spec spec = ControlLayout.spec(pointer.element);
         if (spec.kind != ControlLayout.Kind.ACTION || disabled.contains(spec.id)) return;
         ControlLayout.Spec under = hit(x, y);
@@ -463,7 +474,26 @@ public final class TouchControlsView extends View {
         }
     }
 
+    private void publishHolds() {
+        Set<String> now = new HashSet<>();
+        for (Pointer pointer : pointers.values()) {
+            if (pointer.hold) now.add(pointer.element);
+        }
+        if (now.equals(holding)) return;
+        Set<String> before = new HashSet<>(holding);
+        holding.clear();
+        holding.addAll(now);
+        if (listener == null) return;
+        for (String id : before) {
+            if (!now.contains(id)) listener.onHold(id, false);
+        }
+        for (String id : now) {
+            if (!before.contains(id)) listener.onHold(id, true);
+        }
+    }
+
     private void publish() {
+        publishHolds();
         int mask = stickDirections;
         for (Pointer pointer : pointers.values()) mask |= pointer.mask;
         // A held mask is resent because the activity may have cleared its copy (state load).

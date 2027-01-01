@@ -43,6 +43,8 @@ public final class HardwareMap {
         SWAP("swap", "Cambiar J1 / J2", Group.ADVANCED, 0, NONE),
         SAVE("save", "Save", Group.ADVANCED, 0, NONE),
         LOAD("load", "Load", Group.ADVANCED, 0, NONE),
+        REWIND("rewind", "Rewind (mantener)", Group.ADVANCED, 0, NONE),
+        RECORD("record", "Grabar Replay", Group.ADVANCED, 0, NONE),
         MENU("menu", "Menu", Group.ADVANCED, 0, 82),
         EXIT("exit", "Salir", Group.ADVANCED, 0, 110);
 

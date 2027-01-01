@@ -141,6 +141,7 @@ public final class NeoLithMenu {
             entries.add(new Entry(THEME_FILES, "THEME FILES", true));
             entries.add(new Entry(CHANGE_THEME, "CHANGE THEME", true));
             entries.add(new Entry(INTRO_TIMING, "STARTUP ANIMATION", true));
+            entries.add(new Entry(REPLAY, "REPLAYS", true));
             entries.add(new Entry(BACK, "BACK TO MAIN", true));
             return new Page(pageId, "MISC OPTIONS", entries);
         }
@@ -148,7 +149,6 @@ public final class NeoLithMenu {
         entries.add(new Entry(DIRECTORIES, "DIRECTORIES", true));
         entries.add(new Entry(OPEN_AUDIO, "AUDIO OPTIONS", true));
         entries.add(new Entry(MACHINE, "MACHINE SETTINGS", true));
-        entries.add(new Entry(REPLAY, "REPLAY & TAS", true));
         entries.add(new Entry(OPEN_MISC, "MISC OPTIONS", true));
         return new Page(PAGE_MAIN, null, entries);
     }
